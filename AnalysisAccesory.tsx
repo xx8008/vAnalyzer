@@ -9,8 +9,8 @@ import { Message } from "@vencord/discord-types";
 
 import { SafetyIcon } from "@components/Icons";
 
-import { extractDomain, flagDomain } from "./threatStore";
-import { AnalysisValue, cl, pruneMap } from "./utils";
+import { extractDomain, flagDomain, flagUrl, isSharedFileHost } from "./threatStore";
+import { AnalysisValue, cl, extractCdnFileUrls, pruneMap } from "./utils";
 
 type AnalysisSetter = (v: AnalysisValue | null | ((prev: AnalysisValue | null) => AnalysisValue | null)) => void;
 const AnalysisSetters = new Map<string, AnalysisSetter>();
@@ -45,10 +45,13 @@ function mergeAnalysis(prev: AnalysisValue | null, data: AnalysisValue): Analysi
 
 export function handleAnalysis(messageId: string, data: AnalysisValue, sourceUrl?: string) {
     if (sourceUrl) {
+        const isFileOrSharedHost = isSharedFileHost(sourceUrl) || extractCdnFileUrls([sourceUrl]).length > 0;
         const domain = extractDomain(sourceUrl);
-        if (domain) {
-            for (const detail of data.details) {
-                if (detail.type === "malicious" || detail.type === "suspicious") {
+        for (const detail of data.details) {
+            if (detail.type === "malicious" || detail.type === "suspicious") {
+                if (isFileOrSharedHost) {
+                    flagUrl(sourceUrl, detail.type, detail.message);
+                } else if (domain) {
                     flagDomain(domain, detail.type, detail.message);
                 }
             }

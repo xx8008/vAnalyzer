@@ -56,18 +56,57 @@ class LRUThreatStore {
 }
 
 const flaggedDomains = new LRUThreatStore();
+const flaggedUrls = new LRUThreatStore();
 
-export function flagDomain(domain: string, level: ThreatLevel, reason: string) {
-    const normalized = domain.toLowerCase();
-    const existing = flaggedDomains.get(normalized);
+const SHARED_FILE_HOSTS = new Set([
+    "cdn.discordapp.com",
+    "media.discordapp.net",
+    "cdn.discord.com",
+    "media.discord.net",
+    "raw.githubusercontent.com",
+    "objects.githubusercontent.com",
+    "gist.githubusercontent.com",
+    "github.com",
+    "dropbox.com",
+    "dl.dropboxusercontent.com",
+    "drive.google.com",
+    "mega.nz",
+    "catbox.moe",
+    "files.catbox.moe",
+    "gofile.io",
+    "mediafire.com",
+    "cdn.jsdelivr.net"
+]);
+
+export function isSharedFileHost(urlOrDomain: string): boolean {
+    const domain = extractDomain(urlOrDomain).toLowerCase();
+    return SHARED_FILE_HOSTS.has(domain);
+}
+
+function normalizeUrlKey(url: string): string {
+    try {
+        const parsed = new URL(url);
+        const host = parsed.hostname.toLowerCase();
+        // Strip expiring query signatures on Discord CDN URLs so warnings match the same file.
+        if (host === "cdn.discordapp.com" || host === "media.discordapp.net" || host === "cdn.discord.com" || host === "media.discord.net") {
+            return `${parsed.protocol}//${host}${parsed.pathname}`.toLowerCase();
+        }
+        return `${parsed.protocol}//${host}${parsed.pathname}${parsed.search}`.toLowerCase();
+    } catch {
+        return url.trim().toLowerCase();
+    }
+}
+
+function upsertThreat(store: LRUThreatStore, key: string, level: ThreatLevel, reason: string) {
+    const existing = store.get(key);
 
     if (existing) {
         if (level === "malicious") existing.level = "malicious";
         if (!existing.reasons.includes(reason)) existing.reasons.push(reason);
         existing.timestamp = Date.now();
-        flaggedDomains.set(normalized, existing);
+        store.set(key, existing);
     } else {
-        flaggedDomains.set(normalized, {
+        store.set(key, {
             level,
             reasons: [reason],
             timestamp: Date.now()
@@ -75,14 +114,26 @@ export function flagDomain(domain: string, level: ThreatLevel, reason: string) {
     }
 }
 
+export function flagDomain(domain: string, level: ThreatLevel, reason: string) {
+    upsertThreat(flaggedDomains, domain.toLowerCase(), level, reason);
+}
+
+export function flagUrl(url: string, level: ThreatLevel, reason: string) {
+    upsertThreat(flaggedUrls, normalizeUrlKey(url), level, reason);
+}
+
 export function getThreat(url: string): ThreatEntry | null {
+    // 1. Check exact file/URL match first
+    const exactUrl = flaggedUrls.get(normalizeUrlKey(url));
+    if (exactUrl) return exactUrl;
+
     const domain = extractDomain(url);
 
-    // exact match
+    // 2. Exact domain match
     const exact = flaggedDomains.get(domain);
     if (exact) return exact;
 
-    // check parent domains
+    // 3. Check parent domains
     const parts = domain.split(".");
     for (let i = 1; i < parts.length - 1; i++) {
         const parent = parts.slice(i).join(".");
@@ -95,4 +146,5 @@ export function getThreat(url: string): ThreatEntry | null {
 
 export function clearThreats() {
     flaggedDomains.clear();
+    flaggedUrls.clear();
 }

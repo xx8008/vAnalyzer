@@ -91,12 +91,18 @@ async function waitForResults(apiKey: string, scanId: string, silent: boolean): 
     return null;
 }
 
-function buildHashDetails(reports: any[]): AnalysisValue["details"] {
+function buildHashDetails(reports: any[], sha256?: string): AnalysisValue["details"] {
     const details: AnalysisValue["details"] = [];
+    const grouped = new Map<string, { label: string; type: "malicious" | "suspicious" | "safe" | "neutral"; count: number; }>();
 
     for (const report of reports) {
         const env = report.environment_description ?? `env ${report.environment_id}`;
         const verdict = report.verdict ?? "unknown";
+
+        const metaParts: string[] = [];
+        if (typeof report.threat_score === "number") metaParts.push(`score ${report.threat_score}/100`);
+        if (typeof report.av_detect === "number") metaParts.push(`AV ${report.av_detect}%`);
+        const meta = metaParts.length ? ` (${metaParts.join(", ")})` : "";
 
         let type: "malicious" | "suspicious" | "safe" | "neutral";
         if (verdict === "malicious") {
@@ -109,11 +115,26 @@ function buildHashDetails(reports: any[]): AnalysisValue["details"] {
             type = "neutral";
         }
 
-        details.push({ message: `[HA] ${env}: ${verdict}`, type });
+        const label = `[HA] ${env}: ${verdict}${meta}`;
+        const key = `${type}:${label}`;
+        const existing = grouped.get(key);
+        if (existing) {
+            existing.count++;
+        } else {
+            grouped.set(key, { label, type, count: 1 });
+        }
+    }
+
+    for (const item of grouped.values()) {
+        details.push({
+            message: item.count > 1 ? `${item.label} (×${item.count})` : item.label,
+            type: item.type
+        });
     }
 
     const hasMalicious = reports.some(r => r.verdict === "malicious");
     const hasSuspicious = reports.some(r => r.verdict === "suspicious");
+    const allZeroAv = hasMalicious && reports.every(r => typeof r.av_detect === "number" && r.av_detect === 0);
 
     let summaryType: "malicious" | "suspicious" | "safe";
     if (hasMalicious) {
@@ -123,7 +144,13 @@ function buildHashDetails(reports: any[]): AnalysisValue["details"] {
     } else {
         summaryType = "safe";
     }
-    details.unshift({ message: `[HA] Found ${reports.length} existing report(s)`, type: summaryType });
+
+    const zeroAvNote = allZeroAv ? " — 0% AV detection (likely behavioral sandbox alert; verify against VT)" : "";
+    details.unshift({ message: `[HA] Found ${reports.length} existing report(s)${zeroAvNote}`, type: summaryType });
+
+    if (sha256) {
+        details.push({ message: `[HA] Report: https://www.hybrid-analysis.com/sample/${sha256}`, type: "neutral" });
+    }
 
     return details;
 }
@@ -178,7 +205,7 @@ export async function analyzeFileWithHybridAnalysis(fileUrl: string, fileName: s
         const search = await Native.hybridAnalysisSearchHash(apiKey, hashResult.sha256);
         if (search.status === 200 && search.data?.reports?.length > 0) {
             if (!silent) safeToast(`Found ${search.data.reports.length} existing report(s)`, "success");
-            return { details: buildHashDetails(search.data.reports), timestamp: Date.now() };
+            return { details: buildHashDetails(search.data.reports, hashResult.sha256), timestamp: Date.now() };
         }
     }
 
