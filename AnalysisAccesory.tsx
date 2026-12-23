@@ -172,13 +172,33 @@ export function AnalysisAccessory({ message }: { message: Message; }) {
         if (hasWarning) setExpanded(true);
     }, [analysis]);
 
-    const worstSeverity = useMemo(() => {
-        if (!analysis?.details.length) return "neutral" as const;
-        if (analysis.details.some(d => d.type === "malicious")) return "malicious" as const;
-        if (analysis.details.some(d => d.type === "suspicious")) return "suspicious" as const;
-        if (analysis.details.some(d => d.type === "error")) return "error" as const;
-        if (analysis.details.some(d => d.type === "safe")) return "safe" as const;
-        return "neutral" as const;
+    const overallVerdict = useMemo(() => {
+        if (!analysis?.details.length) return { label: null as string | null, severity: "neutral" as const, note: null as string | null };
+
+        const details = analysis.details;
+        const maliciousDetails = details.filter(d => d.type === "malicious");
+        const hasSuspicious = details.some(d => d.type === "suspicious");
+        const hasError = details.some(d => d.type === "error");
+        const hasSafe = details.some(d => d.type === "safe");
+        const vtClean = details.some(d => d.type === "safe" && d.message.startsWith("[VT] Engines: 0 mal / 0 sus"));
+        const onlyHaMalicious = maliciousDetails.length > 0 && maliciousDetails.every(d => d.message.startsWith("[HA]"));
+
+        if (maliciousDetails.length > 0) {
+            if (vtClean && onlyHaMalicious) {
+                return { label: "SUS", severity: "suspicious" as const, note: "VT clean, HA flagged" };
+            }
+            return { label: "UNSAFE", severity: "malicious" as const, note: null };
+        }
+        if (hasSuspicious) {
+            return { label: "SUS", severity: "suspicious" as const, note: null };
+        }
+        if (hasError && !hasSafe) {
+            return { label: "ERROR", severity: "error" as const, note: null };
+        }
+        if (hasSafe) {
+            return { label: "SAFE", severity: "safe" as const, note: null };
+        }
+        return { label: "INFO", severity: "neutral" as const, note: null };
     }, [analysis]);
 
     const getColorClass = (type: AnalysisValue["details"][number]["type"]) => {
@@ -202,7 +222,12 @@ export function AnalysisAccessory({ message }: { message: Message; }) {
     if (!expanded) {
         return (
             <div className={`${cl("accessory")} ${cl("compact")}`} onClick={() => setExpanded(true)}>
-                <SafetyIcon width={16} height={16} className={`${cl("icon")} ${getColorClass(worstSeverity)}`} />
+                <SafetyIcon width={16} height={16} className={`${cl("icon")} ${getColorClass(overallVerdict.severity)}`} />
+                {overallVerdict.label && (
+                    <span className={`${cl("verdict")} ${cl(`verdict-${overallVerdict.severity}`)}`}>
+                        {overallVerdict.label}
+                    </span>
+                )}
             </div>
         );
     }
@@ -211,12 +236,22 @@ export function AnalysisAccessory({ message }: { message: Message; }) {
         <div className={cl("accessory")}>
             <SafetyIcon
                 width={16} height={16}
-                className={cl("icon")}
+                className={`${cl("icon")} ${getColorClass(overallVerdict.severity)}`}
                 onClick={() => setExpanded(false)}
                 style={{ cursor: "pointer" }}
             />
             <div className={cl("results")}>
-                <strong className={cl("title")}>Security Analysis:</strong>
+                <div className={cl("header")}>
+                    <strong className={cl("title")}>Security Analysis:</strong>
+                    {overallVerdict.label && (
+                        <span className={`${cl("verdict")} ${cl(`verdict-${overallVerdict.severity}`)}`}>
+                            {overallVerdict.label}
+                        </span>
+                    )}
+                    {overallVerdict.note && (
+                        <span className={cl("verdict-note")}>({overallVerdict.note})</span>
+                    )}
+                </div>
                 {analysis.details.map((detail, i) => (
                     <div key={i} className={`${cl("detail")} ${getColorClass(detail.type)}`}>
                         {detail.message}

@@ -21,10 +21,63 @@
     gap: 0.15em;
 }
 
+.vc-analyze-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
 .vc-analyze-title {
     color: var(--text-normal);
     font-weight: 600;
     font-size: 0.85rem;
+}
+
+.vc-analyze-verdict {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    padding: 1px 6px;
+    border-radius: 4px;
+    line-height: 1.4;
+    text-transform: uppercase;
+    border: 1px solid transparent;
+}
+
+.vc-analyze-verdict-safe {
+    color: var(--green-360);
+    background: color-mix(in oklab, var(--green-360) 16%, transparent);
+    border-color: color-mix(in oklab, var(--green-360) 45%, transparent);
+}
+
+.vc-analyze-verdict-suspicious {
+    color: var(--yellow-300);
+    background: color-mix(in oklab, var(--yellow-300) 16%, transparent);
+    border-color: color-mix(in oklab, var(--yellow-300) 45%, transparent);
+}
+
+.vc-analyze-verdict-malicious {
+    color: var(--red-400);
+    background: color-mix(in oklab, var(--red-400) 16%, transparent);
+    border-color: color-mix(in oklab, var(--red-400) 45%, transparent);
+}
+
+.vc-analyze-verdict-error {
+    color: var(--text-warning, var(--yellow-300));
+    background: color-mix(in oklab, var(--yellow-300) 12%, transparent);
+    border-color: color-mix(in oklab, var(--yellow-300) 35%, transparent);
+}
+
+.vc-analyze-verdict-neutral {
+    color: var(--text-muted);
+    background: color-mix(in oklab, var(--text-muted) 14%, transparent);
+    border-color: color-mix(in oklab, var(--text-muted) 35%, transparent);
+}
+
+.vc-analyze-verdict-note {
+    font-size: 0.75rem;
+    color: var(--text-muted);
 }
 
 .vc-analyze-detail {
@@ -61,7 +114,9 @@
     cursor: pointer;
     margin-top: 0.25em;
     display: inline-flex;
-    padding: 2px;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 4px;
     border-radius: 4px;
     transition: background-color 0.2s;
 }
