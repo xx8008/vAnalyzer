@@ -227,7 +227,7 @@ export default function ModularScanSettings() {
                 <Heading tag="h3" className={Margins.bottom8}>Modular Scan Configurations</Heading>
                 <Button onClick={() => setEditing({})}>+ Add Module</Button>
             </Flex>
-            <Paragraph className={Margins.top8} color="header-secondary">
+            <Paragraph className={Margins.top8} color="text-default">
                 Define your own custom endpoints to analyze files or URLs. Use placeholders like <code>{"{{fileUrl}}"}</code> or <code>{"{{url}}"}</code> in your templates.
             </Paragraph>
 

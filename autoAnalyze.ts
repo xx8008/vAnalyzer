@@ -423,12 +423,13 @@ export function autoAnalyzeMessage(message: Message) {
 
         if (s.checkEmbeds) {
             for (const embed of message.embeds ?? []) {
+                const e = embed as any;
                 const embedText = [
-                    (embed as any).rawTitle,
-                    (embed as any).rawDescription,
-                    embed.title,
-                    embed.description,
-                    ...(Array.isArray(embed.fields) ? embed.fields.flatMap(f => [f?.name, f?.value]) : [])
+                    e.rawTitle,
+                    e.rawDescription,
+                    e.title,
+                    e.description,
+                    ...(Array.isArray(e.fields) ? e.fields.flatMap((f: any) => [f?.rawName ?? f?.name, f?.rawValue ?? f?.value]) : [])
                 ].filter((t): t is string => typeof t === "string" && t.length > 0).join("\n");
                 const embedMasked = analyzeMaskedLinks(embedText);
                 if (embedMasked) handleAnalysis(message.id, embedMasked);
