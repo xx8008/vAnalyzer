@@ -457,7 +457,7 @@ export function analyzeFilenameHeuristics(fileName: string): AnalysisValue | nul
         } else {
             details.push({
                 message: `[Heuristic] Executable installer/binary (.${lastExt}): "${fileName}" — verify source before running`,
-                type: "suspicious"
+                type: "neutral"
             });
         }
     }
