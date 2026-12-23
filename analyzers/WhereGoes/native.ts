@@ -71,12 +71,8 @@ export async function traceUrl(_: IpcMainInvokeEvent, url: string) {
         const html = await res.text();
 
         const debug = {
-            cookie: generateHumanCookie(),
-            honeypot: generateHoneypotToken(),
-            body: body.toString(),
             responseStatus: res.status,
-            responseHeaders: Object.fromEntries(res.headers.entries()),
-            responseBodyPreview: html.slice(0, 500)
+            contentLength: html.length
         };
 
         if (!res.ok) {

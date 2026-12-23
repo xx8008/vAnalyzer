@@ -399,7 +399,10 @@ export function analyzeMaskedLinks(text: string): AnalysisValue | null {
         if (!label || !target) continue;
 
         // Only inspect when the visible label itself looks like a URL or domain
-        const labelCandidate = label.replace(/^<|>$/g, "").trim();
+        const labelCandidate = label
+            .replace(/^<|>$/g, "")
+            .replace(/[\u200B-\u200D\u2060\uFEFF]/g, "")
+            .trim();
         if (!isLikelyUrl(labelCandidate)) continue;
 
         const labelUrl = parseUrlLoose(labelCandidate);
@@ -441,8 +444,11 @@ export function analyzeFilenameHeuristics(fileName: string): AnalysisValue | nul
         });
     }
 
-    // Strip trailing dots/spaces (Windows extension trick)
-    const cleaned = fileName.replace(/[\s.]+$/, "").toLowerCase();
+    // Strip zero-width chars and trailing dots/spaces (Windows extension trick) before parsing extensions
+    const cleaned = fileName
+        .replace(/[\u200B-\u200D\u2060\uFEFF]/g, "")
+        .replace(/[\s.]+$/, "")
+        .toLowerCase();
     const parts = cleaned.split(".").filter(Boolean);
     if (parts.length < 2) {
         return details.length > 0 ? { details, timestamp: Date.now() } : null;

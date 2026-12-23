@@ -6,7 +6,9 @@
 
 import { IpcMainInvokeEvent } from "electron";
 
-import { fetchFileBuffer, fetchWithTimeout } from "../../nativeFetch";
+import { fetchFileBuffer, fetchWithTimeout, readResponseWithLimit } from "../../nativeFetch";
+
+const MAX_MODULAR_RESPONSE_BYTES = 1 * 1024 * 1024;
 
 export interface ModularScanModule {
     name: string;
@@ -98,7 +100,8 @@ export async function executeModularScan(
             body
         }, 20_000);
 
-        const responseText = await res.text();
+        const responseBuffer = await readResponseWithLimit(res, MAX_MODULAR_RESPONSE_BYTES);
+        const responseText = responseBuffer.toString("utf-8");
 
         let responseJson = null;
         try { responseJson = JSON.parse(responseText); } catch { }

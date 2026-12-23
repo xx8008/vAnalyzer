@@ -416,9 +416,17 @@ export function autoAnalyzeMessage(message: Message) {
     const ephemeralMessage = isEphemeralMessage(message);
 
     if (s.messageAgeFilter && s.messageAgeFilter > 0) {
-        const messageAge = now - (message.timestamp?.valueOf?.() ?? 0);
-        const maxAge = s.messageAgeFilter * 24 * 60 * 60 * 1000;
-        if (messageAge > maxAge) return;
+        const createdTs = message.timestamp?.valueOf?.();
+        const editedTs = (message as any).edited_timestamp ? Date.parse(String((message as any).edited_timestamp)) : NaN;
+        const effectiveTs = Number.isFinite(editedTs) && editedTs > 0
+            ? editedTs
+            : (typeof createdTs === "number" && Number.isFinite(createdTs) && createdTs > 0 ? createdTs : null);
+        // Only apply the age cutoff when we actually have a timestamp; partial MESSAGE_UPDATE payloads omit it.
+        if (effectiveTs !== null) {
+            const messageAge = now - effectiveTs;
+            const maxAge = s.messageAgeFilter * 24 * 60 * 60 * 1000;
+            if (messageAge > maxAge) return;
+        }
     }
 
     if (s.skipFriends && message.author?.id && RelationshipStore.isFriend(message.author.id)) return;

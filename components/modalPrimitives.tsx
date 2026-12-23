@@ -40,8 +40,18 @@ export interface FieldProps {
  * Label/value row. Long values stack under their label instead of being
  * squeezed into a narrow column beside it.
  */
+function isSafeHttpUrl(url: string): boolean {
+    try {
+        const parsed = new URL(url);
+        return parsed.protocol === "https:" || parsed.protocol === "http:";
+    } catch {
+        return false;
+    }
+}
+
 export function Field({ label, value, link, labelWidth = 96 }: FieldProps) {
     const stacked = !link && value.length > 60;
+    const renderAsLink = !!link && isSafeHttpUrl(value);
 
     return (
         <div style={{
@@ -52,7 +62,7 @@ export function Field({ label, value, link, labelWidth = 96 }: FieldProps) {
             marginBottom: 4
         }}>
             <span style={{ color: TEXT_MUTED, minWidth: stacked ? undefined : labelWidth, flexShrink: 0 }}>{label}</span>
-            {link
+            {renderAsLink
                 ? <span style={{ minWidth: 0, overflowWrap: "anywhere" as const }}><Link href={value}>{value}</Link></span>
                 : <span style={{ color: TEXT_NORMAL, overflowWrap: "anywhere" as const }}>{value}</span>}
         </div>
@@ -83,16 +93,21 @@ export function SectionTitle({ children, color = TEXT_MUTED }: { children: React
  * from the id when the user is not cached.
  */
 export function discordAvatarUrl(userId: string, avatarHash?: string | null, size = 80): string {
-    if (avatarHash) {
-        const ext = avatarHash.startsWith("a_") ? "gif" : "png";
-        return `https://cdn.discordapp.com/avatars/${userId}/${avatarHash}.${ext}?size=${size}`;
+    const safeUserId = /^\d{17,20}$/.test(String(userId ?? "")) ? String(userId) : null;
+    const safeHash = typeof avatarHash === "string" && /^[a-z0-9_]+$/i.test(avatarHash) ? avatarHash : null;
+
+    if (safeUserId && safeHash) {
+        const ext = safeHash.startsWith("a_") ? "gif" : "png";
+        return `https://cdn.discordapp.com/avatars/${safeUserId}/${safeHash}.${ext}?size=${size}`;
     }
 
     let index = 0;
-    try {
-        index = Number((BigInt(userId) >> 22n) % 6n);
-    } catch {
-        // not a snowflake, keep the first default avatar
+    if (safeUserId) {
+        try {
+            index = Number((BigInt(safeUserId) >> 22n) % 6n);
+        } catch {
+            // not a snowflake, keep the first default avatar
+        }
     }
     return `https://cdn.discordapp.com/embed/avatars/${index}.png`;
 }
@@ -118,7 +133,8 @@ const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|avif)(\?|#|$)/i;
 
 /** True when a URL is worth rendering as an inline image preview. */
 export function isImageUrl(url: string): boolean {
-    return /^https?:\/\//i.test(url) && IMAGE_EXT.test(url);
+    if (!isSafeHttpUrl(url)) return false;
+    return IMAGE_EXT.test(url);
 }
 
 /**
@@ -128,6 +144,10 @@ export function isImageUrl(url: string): boolean {
 export function ProofImage({ url, revealed = false }: { url: string; revealed?: boolean; }) {
     const [shown, setShown] = useState(revealed);
     const [failed, setFailed] = useState(false);
+
+    if (!isSafeHttpUrl(url)) {
+        return <div style={{ fontSize: 12, color: TEXT_MUTED, marginBottom: 6 }}>Blocked unsafe proof URL</div>;
+    }
 
     if (failed) {
         return (

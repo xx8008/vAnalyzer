@@ -90,7 +90,7 @@ export function getCachedFileHash(fileUrl: string): string | null {
     return entry.sha256;
 }
 
-async function readResponseWithLimit(res: Response, maxBytes: number): Promise<Buffer> {
+export async function readResponseWithLimit(res: Response, maxBytes: number): Promise<Buffer> {
     const contentLength = Number(res.headers.get("content-length"));
     if (Number.isFinite(contentLength) && contentLength > maxBytes) {
         throw new Error(`File exceeds max size limit (${Math.round(maxBytes / (1024 * 1024))} MB)`);

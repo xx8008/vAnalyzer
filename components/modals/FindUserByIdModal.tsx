@@ -10,12 +10,13 @@ import { analyzeUserWithCordCat } from "../../analyzers/CordCat";
 
 function FindUserByIdModal({ modalProps }: { modalProps: any; }) {
     const [userId, setUserId] = useState("");
+    const trimmed = userId.trim();
+    const isValidId = /^\d{17,20}$/.test(trimmed);
 
     function submit() {
-        const id = userId.trim();
-        if (!id) return;
+        if (!isValidId) return;
         modalProps.onClose();
-        analyzeUserWithCordCat(id, id);
+        analyzeUserWithCordCat(trimmed, trimmed);
     }
 
     return (
@@ -24,7 +25,7 @@ function FindUserByIdModal({ modalProps }: { modalProps: any; }) {
             size="sm"
             title="Find User by ID - CordCat"
             actions={[
-                { text: "Look Up", variant: "primary", onClick: submit, disabled: !userId.trim() },
+                { text: "Look Up", variant: "primary", onClick: submit, disabled: !isValidId },
                 { text: "Cancel", variant: "secondary", onClick: modalProps.onClose },
             ]}
         >
