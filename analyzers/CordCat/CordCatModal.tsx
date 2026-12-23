@@ -120,8 +120,8 @@ const SIGNAL_COLORS: Record<ScoreSignal["kind"], string> = {
     good: "var(--status-positive)",
 };
 
-function fmtEnum(value: string | undefined, prefix: string) {
-    return (value ?? "UNKNOWN").replace(prefix, "").replace(/_/g, " ");
+function fmtEnum(value: string | undefined | null, prefix: string) {
+    return String(value ?? "UNKNOWN").replace(prefix, "").replace(/_/g, " ");
 }
 
 function fmtDate(value: string | undefined | null) {
@@ -160,7 +160,7 @@ function BreachCard({ b }: { b: BreachData; }) {
             <div style={{ fontWeight: 700, marginBottom: 4 }}>{b.source}</div>
             {b.ip && <Field label="IP" value={b.ip} />}
             {(b.username || b.discordname) && <Field label="Username" value={(b.username || b.discordname)!} />}
-            {b.categories && b.categories.length > 0 && <Field label="Categories" value={b.categories.join(", ")} />}
+            {Array.isArray(b.categories) && b.categories.length > 0 && <Field label="Categories" value={b.categories.join(", ")} />}
             <Field label="Date" value={fmtDate(b.date)} />
         </div>
     );
@@ -197,22 +197,24 @@ function SignalRow({ s }: { s: ScoreSignal; }) {
 }
 
 export function CordCatModal({ data }: { data: any; }) {
-    const u: UserInfo = data.userInfo ?? {};
-    const statements: StatementData[] = data.statements ?? [];
+    const u: UserInfo = (data.userInfo && typeof data.userInfo === "object") ? data.userInfo : { id: "unknown" };
+    const statements: StatementData[] = Array.isArray(data.statements) ? data.statements : [];
     const score: ScoreData | undefined = data.score;
     const meta: MetaData | undefined = data.meta;
 
     let breachResults: BreachData[] = [];
     let breachError: string | null = null;
     let ipGeo: Record<string, IPGeoData> = {};
-    if (data.breach) {
+    if (data.breach && typeof data.breach === "object") {
         if (data.breach.success === false && data.breach.error) {
-            breachError = `${data.breach.error.status}: ${data.breach.error.message}`;
+            breachError = typeof data.breach.error === "string"
+                ? data.breach.error
+                : `${data.breach.error.status ?? "Error"}: ${data.breach.error.message ?? "unknown error"}`;
         } else {
             const breachData: BreachResponseData | undefined = data.breach.data ?? data.breach;
             if (Array.isArray(breachData?.results)) {
                 breachResults = breachData.results;
-                ipGeo = breachData.ipGeo ?? {};
+                ipGeo = (breachData.ipGeo && typeof breachData.ipGeo === "object") ? breachData.ipGeo : {};
             }
         }
     }
@@ -287,12 +289,12 @@ export function CordCatModal({ data }: { data: any; }) {
                         )}
                     </div>
                 </div>
-                {score.signals && score.signals.length > 0 && (
+                {Array.isArray(score.signals) && score.signals.length > 0 && (
                     <div style={{ marginBottom: 8 }}>
                         {score.signals.map((s, i) => <SignalRow key={i} s={s} />)}
                     </div>
                 )}
-                {score.bot?.reasons && score.bot.reasons.length > 0 && (
+                {Array.isArray(score.bot?.reasons) && score.bot.reasons.length > 0 && (
                     <Field label="Bot reasons" value={score.bot.reasons.join(", ")} />
                 )}
             </>)}
@@ -300,14 +302,14 @@ export function CordCatModal({ data }: { data: any; }) {
             <SectionTitle>User Info</SectionTitle>
             {u.global_name && <Field label="Display name" value={u.global_name} />}
             <Field label="Username" value={u.username ?? "—"} />
-            <Field label="User ID" value={u.id} />
+            <Field label="User ID" value={u.id ?? "—"} />
             <Field label="Public flags" value={String(u.public_flags ?? 0)} />
-            {u.accent_color != null && <Field label="Accent color" value={`#${u.accent_color.toString(16).padStart(6, "0")}`} />}
+            {typeof u.accent_color === "number" && <Field label="Accent color" value={`#${u.accent_color.toString(16).padStart(6, "0")}`} />}
 
-            {guild && <>
+            {guild && typeof guild === "object" && <>
                 <SectionTitle>Guild Tag</SectionTitle>
-                <Field label="Tag" value={`[${guild.tag}]`} />
-                <Field label="Guild ID" value={guild.identity_guild_id} />
+                {guild.tag && <Field label="Tag" value={`[${guild.tag}]`} />}
+                {guild.identity_guild_id && <Field label="Guild ID" value={String(guild.identity_guild_id)} />}
                 <Field label="Enabled" value={guild.identity_enabled ? "Yes" : "No"} />
             </>}
 

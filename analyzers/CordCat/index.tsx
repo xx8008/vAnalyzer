@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+import ErrorBoundary from "@components/ErrorBoundary";
 import { PluginNative } from "@utils/types";
 import { Modal, openModal, React } from "@webpack/common";
 
@@ -52,7 +53,9 @@ export async function analyzeUserWithCordCat(userId: string, username: string): 
             title={title}
             actions={[{ text: "Close", variant: "secondary", onClick: modalProps.onClose }]}
         >
-            <CordCatModal data={data} />
+            <ErrorBoundary message="Failed to display CordCat results. Check the console for details.">
+                <CordCatModal data={data} />
+            </ErrorBoundary>
         </Modal>
     ));
 }

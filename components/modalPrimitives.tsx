@@ -50,8 +50,9 @@ function isSafeHttpUrl(url: string): boolean {
 }
 
 export function Field({ label, value, link, labelWidth = 96 }: FieldProps) {
-    const stacked = !link && value.length > 60;
-    const renderAsLink = !!link && isSafeHttpUrl(value);
+    const text = value == null ? "—" : String(value);
+    const stacked = !link && text.length > 60;
+    const renderAsLink = !!link && isSafeHttpUrl(text);
 
     return (
         <div style={{
@@ -63,8 +64,8 @@ export function Field({ label, value, link, labelWidth = 96 }: FieldProps) {
         }}>
             <span style={{ color: TEXT_MUTED, minWidth: stacked ? undefined : labelWidth, flexShrink: 0 }}>{label}</span>
             {renderAsLink
-                ? <span style={{ minWidth: 0, overflowWrap: "anywhere" as const }}><Link href={value}>{value}</Link></span>
-                : <span style={{ color: TEXT_NORMAL, overflowWrap: "anywhere" as const }}>{value}</span>}
+                ? <span style={{ minWidth: 0, overflowWrap: "anywhere" as const }}><Link href={text}>{text}</Link></span>
+                : <span style={{ color: TEXT_NORMAL, overflowWrap: "anywhere" as const }}>{text}</span>}
         </div>
     );
 }
