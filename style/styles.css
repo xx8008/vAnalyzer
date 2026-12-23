@@ -52,6 +52,11 @@
     border-color: var(--text-muted);
 }
 
+.vc-analyze-error {
+    color: var(--text-warning, var(--yellow-300));
+    border-color: var(--text-warning, var(--yellow-300));
+}
+
 .vc-analyze-accessory.vc-analyze-compact {
     cursor: pointer;
     margin-top: 0.25em;
@@ -67,6 +72,22 @@
 
 .vc-analyze-icon.vc-analyze-safe {
     color: var(--green-360);
+}
+
+.vc-analyze-icon.vc-analyze-suspicious {
+    color: var(--yellow-300);
+}
+
+.vc-analyze-icon.vc-analyze-malicious {
+    color: var(--red-400);
+}
+
+.vc-analyze-icon.vc-analyze-neutral {
+    color: var(--text-muted);
+}
+
+.vc-analyze-icon.vc-analyze-error {
+    color: var(--text-warning, var(--yellow-300));
 }
 
 .vc-analyze-dismiss {

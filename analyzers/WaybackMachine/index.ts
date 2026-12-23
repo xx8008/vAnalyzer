@@ -6,9 +6,11 @@
 
 import { PluginNative } from "@utils/types";
 
+import { getCachedResult, setCachedResult } from "../../resultCache";
 import { AnalysisValue, extractDomain, safeToast } from "../../utils";
 
 const Native = VencordNative.pluginHelpers.vAnalyzer as PluginNative<typeof import("./native")>;
+const WAYBACK_CACHE_TTL_MS = 30 * 60 * 1000;
 
 function formatWaybackTimestamp(ts: string): string {
     // YYYYMMDDHHmmss
@@ -18,6 +20,10 @@ function formatWaybackTimestamp(ts: string): string {
 
 export async function analyzeWithWayback(url: string, silent = false): Promise<AnalysisValue | null> {
     const domain = extractDomain(url);
+    const cacheKey = `wayback:${url}`;
+    const cached = getCachedResult<AnalysisValue>(cacheKey);
+    if (cached) return cached;
+
     if (!silent) safeToast(`Checking Wayback Machine for ${domain}...`);
 
     const result = await Native.queryWayback(url);
@@ -62,6 +68,8 @@ export async function analyzeWithWayback(url: string, silent = false): Promise<A
         type: "neutral"
     });
 
+    const value: AnalysisValue = { details, timestamp: Date.now() };
+    setCachedResult(cacheKey, value, WAYBACK_CACHE_TTL_MS);
     if (!silent) safeToast(`Wayback snapshot found for ${domain}`, "success");
-    return { details, timestamp: Date.now() };
+    return value;
 }

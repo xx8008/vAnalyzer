@@ -169,11 +169,21 @@ export function AnalysisAccessory({ message }: { message: Message; }) {
         if (hasWarning) setExpanded(true);
     }, [analysis]);
 
+    const worstSeverity = useMemo(() => {
+        if (!analysis?.details.length) return "neutral" as const;
+        if (analysis.details.some(d => d.type === "malicious")) return "malicious" as const;
+        if (analysis.details.some(d => d.type === "suspicious")) return "suspicious" as const;
+        if (analysis.details.some(d => d.type === "error")) return "error" as const;
+        if (analysis.details.some(d => d.type === "safe")) return "safe" as const;
+        return "neutral" as const;
+    }, [analysis]);
+
     const getColorClass = (type: AnalysisValue["details"][number]["type"]) => {
         switch (type) {
             case "safe": return cl("safe");
             case "suspicious": return cl("suspicious");
             case "malicious": return cl("malicious");
+            case "error": return cl("error");
             default: return cl("neutral");
         }
     };
@@ -189,7 +199,7 @@ export function AnalysisAccessory({ message }: { message: Message; }) {
     if (!expanded) {
         return (
             <div className={`${cl("accessory")} ${cl("compact")}`} onClick={() => setExpanded(true)}>
-                <SafetyIcon width={16} height={16} className={`${cl("icon")} ${cl("safe")}`} />
+                <SafetyIcon width={16} height={16} className={`${cl("icon")} ${getColorClass(worstSeverity)}`} />
             </div>
         );
     }

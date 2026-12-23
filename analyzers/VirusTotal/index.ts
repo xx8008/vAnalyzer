@@ -6,10 +6,12 @@
 
 import { PluginNative } from "@utils/types";
 
+import { getCachedResult, setCachedResult } from "../../resultCache";
 import { settings } from "../../settings";
 import { AnalysisValue, safeToast } from "../../utils";
 
 const Native = VencordNative.pluginHelpers.vAnalyzer as PluginNative<typeof import("./native")>;
+const VT_CACHE_TTL_MS = 15 * 60 * 1000;
 
 function buildDetails(stats: any): AnalysisValue["details"] {
     const details: AnalysisValue["details"] = [];
@@ -56,19 +58,38 @@ async function waitForVirusTotalReport(apiKey: string, analysisId: string, silen
 }
 
 export async function analyzeWithVirusTotal(messageId: string, url: string, silent = false): Promise<AnalysisValue | null> {
+    const urlCacheKey = `vt-url:${url}`;
+    const cachedUrlResult = getCachedResult<AnalysisValue>(urlCacheKey);
+    if (cachedUrlResult) {
+        if (!silent) safeToast("Loaded cached VirusTotal result", "success");
+        return cachedUrlResult;
+    }
+
     const apiKey = settings.store.virusTotalApiKey?.trim();
     const lookupFirst = !apiKey || settings.store.virusTotalLookupBeforeUpload;
 
     if (lookupFirst) {
         if (!silent) safeToast("Looking up file on VirusTotal...");
 
-        const lookup = await Native.lookupVirusTotalFile(url);
+        const lookup = await Native.lookupVirusTotalFile(url, apiKey || undefined);
+
+        if (lookup.sha256) {
+            const cachedByHash = getCachedResult<AnalysisValue>(`vt-hash:${lookup.sha256}`);
+            if (cachedByHash) {
+                setCachedResult(urlCacheKey, cachedByHash, VT_CACHE_TTL_MS);
+                if (!silent) safeToast("Loaded cached VirusTotal result", "success");
+                return cachedByHash;
+            }
+        }
 
         if (lookup.status === 200 && lookup.data) {
             const stats = lookup.data?.data?.attributes?.last_analysis_stats;
             if (stats) {
+                const value: AnalysisValue = { details: buildDetails(stats), timestamp: Date.now() };
+                setCachedResult(urlCacheKey, value, VT_CACHE_TTL_MS);
+                if (lookup.sha256) setCachedResult(`vt-hash:${lookup.sha256}`, value, VT_CACHE_TTL_MS);
                 if (!silent) safeToast(`Found! mal:${stats.malicious} sus:${stats.suspicious} safe:${stats.harmless + stats.undetected}`, "success");
-                return { details: buildDetails(stats), timestamp: Date.now() };
+                return value;
             }
         }
 
@@ -115,5 +136,7 @@ export async function analyzeWithVirusTotal(messageId: string, url: string, sile
         return null;
     }
 
-    return { details: buildDetails(stats), timestamp: Date.now() };
+    const value: AnalysisValue = { details: buildDetails(stats), timestamp: Date.now() };
+    setCachedResult(urlCacheKey, value, VT_CACHE_TTL_MS);
+    return value;
 }

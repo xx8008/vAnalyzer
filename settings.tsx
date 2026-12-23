@@ -12,6 +12,7 @@ import { Alerts, React } from "@webpack/common";
 
 import ModularScanSettings from "./components/ModularScanSettings";
 import SeparatorSettings from "./components/SeparatorSettings";
+import { parseDomainList, setCustomBlocklist, setCustomWhitelist } from "./urlFilter";
 
 function AboutVAnalyzer() {
     return (
@@ -157,6 +158,11 @@ export const settings = definePluginSettings(
         warnOnFileDownload: {
             type: OptionType.BOOLEAN,
             description: "Show a warning when downloading a file flagged as malicious or suspicious",
+            default: true
+        },
+        enableLocalHeuristics: {
+            type: OptionType.BOOLEAN,
+            description: "Run instant local checks (homoglyphs, typosquats, masked links, IP/auth spoofing, double-extension & RTLO filenames) with zero API calls",
             default: true
         },
         analyzeBotsProfile: {
@@ -389,13 +395,15 @@ export const settings = definePluginSettings(
             type: OptionType.STRING,
             description: "Custom whitelisted domains (comma-separated, e.g. example.com,mysite.org)",
             default: "",
-            placeholder: "example.com, mysite.org"
+            placeholder: "example.com, mysite.org",
+            onChange: (value: string) => void setCustomWhitelist(parseDomainList(value))
         },
         customBlocklist: {
             type: OptionType.STRING,
             description: "Custom blocklisted domains (comma-separated, e.g. bad-site.com,scam.xyz)",
             default: "",
-            placeholder: "bad-site.com, scam.xyz"
+            placeholder: "bad-site.com, scam.xyz",
+            onChange: (value: string) => void setCustomBlocklist(parseDomainList(value))
         },
 
         advancedHeader: {

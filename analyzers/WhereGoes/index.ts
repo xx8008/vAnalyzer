@@ -6,14 +6,25 @@
 
 import { PluginNative } from "@utils/types";
 
-import { AnalysisValue, safeToast } from "../../utils";
+import { getCachedResult, setCachedResult } from "../../resultCache";
+import { getThreat } from "../../threatStore";
+import { getBlocklistReason, isBlocklisted } from "../../urlFilter";
+import { AnalysisValue, extractDomain, safeToast } from "../../utils";
+import { analyzeUrlHeuristics } from "../LocalHeuristics";
 
 const Native = VencordNative.pluginHelpers.vAnalyzer as PluginNative<typeof import("./native")>;
+const WHEREGOES_CACHE_TTL_MS = 10 * 60 * 1000;
 
-interface TraceHop {
+export interface TraceHop {
     step: number;
     statusCode: number;
     url: string;
+}
+
+export interface WhereGoesDetailedResult {
+    analysis: AnalysisValue | null;
+    hops: TraceHop[];
+    finalUrl: string | null;
 }
 
 function parseTraceHtml(html: string): TraceHop[] {
@@ -91,7 +102,67 @@ function buildUrlDetails(hops: TraceHop[]): AnalysisValue["details"] {
     return details;
 }
 
-export async function analyzeWithWhereGoes(url: string, silent = false): Promise<AnalysisValue | null> {
+function inspectRedirectDestination(sourceUrl: string, hops: TraceHop[]): AnalysisValue["details"] {
+    const details: AnalysisValue["details"] = [];
+    const sourceDomain = extractDomain(sourceUrl);
+    const seenDomains = new Set<string>([sourceDomain]);
+
+    for (const hop of hops) {
+        const hopDomain = extractDomain(hop.url);
+        if (!hopDomain || seenDomains.has(hopDomain)) continue;
+        seenDomains.add(hopDomain);
+
+        if (isBlocklisted(hop.url)) {
+            const reason = getBlocklistReason(hop.url) ?? "blocklist";
+            details.push({
+                message: `[Redirect] Destination ${hopDomain} is on ${reason}`,
+                type: "malicious"
+            });
+        }
+
+        const threat = getThreat(hop.url);
+        if (threat) {
+            details.push({
+                message: `[Redirect] Destination ${hopDomain} is flagged as ${threat.level} (${threat.reasons[0] ?? "previous scan"})`,
+                type: threat.level
+            });
+        }
+
+        if (/^http:\/\//i.test(hop.url)) {
+            details.push({
+                message: `[Redirect] Redirects over insecure HTTP: ${hop.url}`,
+                type: "suspicious"
+            });
+        }
+
+        const heuristics = analyzeUrlHeuristics(hop.url);
+        if (heuristics) {
+            for (const d of heuristics.details) {
+                details.push({
+                    message: `[Redirect] ${d.message.replace(/^\[Heuristic\]\s*/, "")}`,
+                    type: d.type
+                });
+            }
+        }
+    }
+
+    return details;
+}
+
+export async function traceUrlDetailed(url: string, silent = false): Promise<WhereGoesDetailedResult> {
+    const cacheKey = `wheregoes:${url}`;
+    const cached = getCachedResult<WhereGoesDetailedResult>(cacheKey);
+    if (cached) {
+        if (!cached.hops.length) return cached;
+        const redirectIssues = inspectRedirectDestination(url, cached.hops);
+        if (!redirectIssues.length || !cached.analysis) return cached;
+        const seen = new Set(cached.analysis.details.map(d => d.message));
+        const extra = redirectIssues.filter(d => !seen.has(d.message));
+        return extra.length
+            ? { ...cached, analysis: { ...cached.analysis, details: [...cached.analysis.details, ...extra] } }
+            : cached;
+    }
+
     if (!silent) safeToast("Tracing URL redirects...");
 
     const result = await Native.traceUrl(url);
@@ -102,15 +173,40 @@ export async function analyzeWithWhereGoes(url: string, silent = false): Promise
 
     if (result.status !== 200 || !result.html) {
         if (!silent) safeToast(`Trace failed: ${result.error ?? "unknown error"}`, "critical");
-        return null;
+        return { analysis: null, hops: [], finalUrl: null };
     }
 
     const hops = parseTraceHtml(result.html);
 
     if (hops.length === 0) {
-        return { details: [{ message: "No redirects detected: direct URL", type: "safe" }], timestamp: Date.now() };
+        const directResult: WhereGoesDetailedResult = {
+            analysis: { details: [{ message: "No redirects detected: direct URL", type: "safe" }], timestamp: Date.now() },
+            hops: [],
+            finalUrl: null
+        };
+        setCachedResult(cacheKey, directResult, WHEREGOES_CACHE_TTL_MS);
+        return directResult;
     }
 
+    const finalHop = hops[hops.length - 1];
+    const details = buildUrlDetails(hops);
+    const redirectIssues = inspectRedirectDestination(url, hops);
+    if (redirectIssues.length > 0) {
+        details.push(...redirectIssues);
+    }
+
+    const detailedResult: WhereGoesDetailedResult = {
+        analysis: { details, timestamp: Date.now() },
+        hops,
+        finalUrl: finalHop?.url ?? null
+    };
+    setCachedResult(cacheKey, detailedResult, WHEREGOES_CACHE_TTL_MS);
+
     if (!silent) safeToast(`${hops.length} hop(s) found`, "success");
-    return { details: buildUrlDetails(hops), timestamp: Date.now() };
+    return detailedResult;
+}
+
+export async function analyzeWithWhereGoes(url: string, silent = false): Promise<AnalysisValue | null> {
+    const result = await traceUrlDetailed(url, silent);
+    return result.analysis;
 }

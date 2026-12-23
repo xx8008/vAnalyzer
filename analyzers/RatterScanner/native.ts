@@ -4,8 +4,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { createHash } from "crypto";
 import { IpcMainInvokeEvent } from "electron";
+
+import { fetchFileBuffer, fetchWithTimeout } from "../../nativeFetch";
 
 export interface RatterScannerResult {
     hash: string;
@@ -26,23 +27,14 @@ const MAX_FILE_SIZE = 100 * 1024 * 1024;
 
 export async function queryRatterScanner(_: IpcMainInvokeEvent, fileUrl: string): Promise<{ result?: RatterScannerResult; hash?: string; error?: string; }> {
     try {
-        const fileResponse = await fetch(fileUrl);
-        if (!fileResponse.ok) return { error: `Failed to fetch file: HTTP ${fileResponse.status}` };
+        const { sha256 } = await fetchFileBuffer(fileUrl, MAX_FILE_SIZE);
 
-        const contentLength = Number(fileResponse.headers.get("content-length"));
-        if (contentLength && contentLength > MAX_FILE_SIZE) {
-            return { error: "File is too large to hash" };
-        }
-
-        const buffer = Buffer.from(await fileResponse.arrayBuffer());
-        const sha256 = createHash("sha256").update(buffer).digest("hex");
-
-        const res = await fetch(`https://api.ratterscanner.com/hash/${sha256}`, {
+        const res = await fetchWithTimeout(`https://api.ratterscanner.com/hash/${sha256}`, {
             headers: {
                 "accept": "application/json",
                 "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36"
             }
-        });
+        }, 15_000);
 
         let data: any;
         try {

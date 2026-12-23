@@ -6,6 +6,8 @@
 
 import { IpcMainInvokeEvent } from "electron";
 
+import { fetchWithTimeout } from "../../nativeFetch";
+
 export interface WaybackSnapshot {
     url: string;
     timestamp: string;
@@ -26,12 +28,12 @@ export interface WaybackResponse {
 
 export async function queryWayback(_: IpcMainInvokeEvent, url: string): Promise<{ status: number; data: WaybackResponse | null; error?: string; }> {
     try {
-        const res = await fetch(`https://archive.org/wayback/available?url=${encodeURIComponent(url)}`, {
+        const res = await fetchWithTimeout(`https://archive.org/wayback/available?url=${encodeURIComponent(url)}`, {
             headers: {
                 "accept": "application/json",
                 "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
             }
-        });
+        }, 15_000);
 
         if (!res.ok) {
             return { status: res.status, data: null, error: `HTTP ${res.status}` };

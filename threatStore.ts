@@ -10,7 +10,7 @@ export { extractDomain };
 
 export type ThreatLevel = "malicious" | "suspicious";
 
-interface ThreatEntry {
+export interface ThreatEntry {
     level: ThreatLevel;
     reasons: string[];
     timestamp: number;

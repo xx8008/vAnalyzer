@@ -6,6 +6,8 @@
 
 import { IpcMainInvokeEvent } from "electron";
 
+import { fetchFileBuffer, fetchWithTimeout } from "../../nativeFetch";
+
 export interface ModularScanModule {
     name: string;
     type: "file" | "url";
@@ -54,10 +56,8 @@ export async function executeModularScan(
             const formData = new FormData();
 
             if (module.type === "file" && module.fileField) {
-                const fileResponse = await fetch(fileUrl);
-                if (!fileResponse.ok) throw new Error(`Failed to fetch file: ${fileUrl}`);
-                const fileBlob = await fileResponse.blob();
-                const file = new File([fileBlob], fileName || "file", { type: fileBlob.type });
+                const { buffer, contentType } = await fetchFileBuffer(fileUrl);
+                const file = new File([new Uint8Array(buffer)], fileName || "file", { type: contentType });
                 formData.append(module.fileField, file);
             }
 
@@ -73,13 +73,13 @@ export async function executeModularScan(
             }
         }
 
-        const res = await fetch(targetUrl, {
+        const res = await fetchWithTimeout(targetUrl, {
             method: module.method,
             headers: module.bodyType === "multipart"
                 ? Object.fromEntries(Object.entries(headers).filter(([k]) => k.toLowerCase() !== "content-type"))
                 : headers,
             body
-        });
+        }, 20_000);
 
         const responseText = await res.text();
 

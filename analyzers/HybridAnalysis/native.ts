@@ -4,19 +4,20 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import { createHash } from "crypto";
 import { IpcMainInvokeEvent } from "electron";
+
+import { fetchFileBuffer, fetchWithTimeout } from "../../nativeFetch";
 
 const BASE_URL = "https://hybrid-analysis.com/api/v2";
 
 export async function hybridAnalysisSearchHash(_: IpcMainInvokeEvent, apiKey: string, hash: string) {
     try {
-        const res = await fetch(`${BASE_URL}/search/hash?hash=${encodeURIComponent(hash)}`, {
+        const res = await fetchWithTimeout(`${BASE_URL}/search/hash?hash=${encodeURIComponent(hash)}`, {
             headers: {
                 "api-key": apiKey,
                 "accept": "application/json"
             }
-        });
+        }, 15_000);
 
         if (!res.ok) {
             const body = await res.text().catch(() => "");
@@ -32,11 +33,7 @@ export async function hybridAnalysisSearchHash(_: IpcMainInvokeEvent, apiKey: st
 
 export async function hybridAnalysisHashFile(_: IpcMainInvokeEvent, fileUrl: string) {
     try {
-        const fileResponse = await fetch(fileUrl);
-        if (!fileResponse.ok) throw new Error(`Failed to fetch file: ${fileUrl}`);
-
-        const buffer = Buffer.from(await fileResponse.arrayBuffer());
-        const sha256 = createHash("sha256").update(buffer).digest("hex");
+        const { sha256 } = await fetchFileBuffer(fileUrl);
         return { sha256 };
     } catch (e) {
         return { sha256: null, error: String(e) };
@@ -49,14 +46,14 @@ export async function hybridAnalysisQuickScanUrl(_: IpcMainInvokeEvent, apiKey: 
         formData.append("scan_type", "all");
         formData.append("url", url);
 
-        const res = await fetch(`${BASE_URL}/quick-scan/url`, {
+        const res = await fetchWithTimeout(`${BASE_URL}/quick-scan/url`, {
             method: "POST",
             headers: {
                 "api-key": apiKey,
                 "accept": "application/json"
             },
             body: formData
-        });
+        }, 20_000);
 
         if (!res.ok) {
             const body = await res.text().catch(() => "");
@@ -72,12 +69,12 @@ export async function hybridAnalysisQuickScanUrl(_: IpcMainInvokeEvent, apiKey: 
 
 export async function hybridAnalysisGetScan(_: IpcMainInvokeEvent, apiKey: string, scanId: string) {
     try {
-        const res = await fetch(`${BASE_URL}/quick-scan/${scanId}`, {
+        const res = await fetchWithTimeout(`${BASE_URL}/quick-scan/${scanId}`, {
             headers: {
                 "api-key": apiKey,
                 "accept": "application/json"
             }
-        });
+        }, 15_000);
 
         if (!res.ok) {
             const body = await res.text().catch(() => "");
@@ -93,24 +90,21 @@ export async function hybridAnalysisGetScan(_: IpcMainInvokeEvent, apiKey: strin
 
 export async function hybridAnalysisQuickScanFile(_: IpcMainInvokeEvent, apiKey: string, fileUrl: string, fileName: string) {
     try {
-        const fileResponse = await fetch(fileUrl);
-        if (!fileResponse.ok) throw new Error(`Failed to fetch file: ${fileUrl}`);
-
-        const fileBlob = await fileResponse.blob();
-        const file = new File([fileBlob], fileName || "uploaded-file", { type: fileBlob.type });
+        const { buffer, contentType } = await fetchFileBuffer(fileUrl);
+        const file = new File([new Uint8Array(buffer)], fileName || "uploaded-file", { type: contentType });
 
         const formData = new FormData();
         formData.append("scan_type", "all");
         formData.append("file", file);
 
-        const res = await fetch(`${BASE_URL}/quick-scan/file`, {
+        const res = await fetchWithTimeout(`${BASE_URL}/quick-scan/file`, {
             method: "POST",
             headers: {
                 "api-key": apiKey,
                 "accept": "application/json"
             },
             body: formData
-        });
+        }, 30_000);
 
         if (!res.ok) {
             const body = await res.text().catch(() => "");

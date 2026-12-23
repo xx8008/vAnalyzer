@@ -117,6 +117,11 @@ export function getBlocklistReason(url: string): string | null {
     return null;
 }
 
+export function parseDomainList(value: string | undefined): string[] {
+    if (!value) return [];
+    return value.split(",").map(s => s.trim().toLowerCase()).filter(Boolean);
+}
+
 export async function getCustomWhitelist(): Promise<string[]> {
     return (await DataStore.get<string[]>(STORE_KEY_CUSTOM_WHITELIST)) ?? [];
 }

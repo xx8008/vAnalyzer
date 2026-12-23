@@ -6,6 +6,8 @@
 
 import { IpcMainInvokeEvent } from "electron";
 
+import { fetchWithTimeout } from "../../nativeFetch";
+
 export interface DiscordInviteData {
     code: string;
     expires_at: string | null;
@@ -55,12 +57,12 @@ export interface DiscordGuildWidgetData {
 
 export async function queryDiscordInvite(_: IpcMainInvokeEvent, inviteCode: string): Promise<{ status: number; data: DiscordInviteData | null; error?: string; }> {
     try {
-        const res = await fetch(`https://discord.com/api/v10/invites/${encodeURIComponent(inviteCode)}?with_counts=true`, {
+        const res = await fetchWithTimeout(`https://discord.com/api/v10/invites/${encodeURIComponent(inviteCode)}?with_counts=true`, {
             headers: {
                 "accept": "application/json",
                 "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
             }
-        });
+        }, 10_000);
 
         if (!res.ok) {
             return { status: res.status, data: null, error: `HTTP ${res.status}` };
@@ -75,12 +77,12 @@ export async function queryDiscordInvite(_: IpcMainInvokeEvent, inviteCode: stri
 
 export async function queryDiscordGuildWidget(_: IpcMainInvokeEvent, guildId: string): Promise<{ status: number; data: DiscordGuildWidgetData | null; error?: string; }> {
     try {
-        const res = await fetch(`https://canary.discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/widget.json`, {
+        const res = await fetchWithTimeout(`https://canary.discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/widget.json`, {
             headers: {
                 "accept": "application/json",
                 "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
             }
-        });
+        }, 10_000);
 
         if (!res.ok) {
             return { status: res.status, data: null, error: `HTTP ${res.status}` };

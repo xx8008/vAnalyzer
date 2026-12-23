@@ -6,12 +6,18 @@
 
 import { PluginNative } from "@utils/types";
 
+import { getCachedResult, setCachedResult } from "../../resultCache";
 import { AnalysisValue, extractDomain, safeToast } from "../../utils";
 
 const Native = VencordNative.pluginHelpers.vAnalyzer as PluginNative<typeof import("./native")>;
+const CRTSH_CACHE_TTL_MS = 30 * 60 * 1000;
 
 export async function analyzeWithCrtSh(url: string, silent = false): Promise<AnalysisValue | null> {
     const domain = extractDomain(url);
+    const cacheKey = `crtsh:${domain}`;
+    const cached = getCachedResult<AnalysisValue>(cacheKey);
+    if (cached) return cached;
+
     if (!silent) safeToast(`Checking certificates for ${domain}...`);
 
     const result = await Native.queryCrtSh(domain);
@@ -72,6 +78,8 @@ export async function analyzeWithCrtSh(url: string, silent = false): Promise<Ana
         type: "neutral"
     });
 
+    const value: AnalysisValue = { details, timestamp: Date.now() };
+    setCachedResult(cacheKey, value, CRTSH_CACHE_TTL_MS);
     if (!silent) safeToast(`${certs.length} cert(s) for ${domain}`, "success");
-    return { details, timestamp: Date.now() };
+    return value;
 }

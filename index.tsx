@@ -14,27 +14,29 @@ import { Alerts, Menu, React } from "@webpack/common";
 import { LinkIcon, OpenExternalIcon, SafetyIcon } from "@components/Icons";
 
 import { AnalysisAccessory, handleAnalysis } from "./AnalysisAccesory";
-import { getThreat } from "./threatStore";
+import { getThreat, ThreatEntry } from "./threatStore";
 import { analyzeUserWithCordCat } from "./analyzers/CordCat";
 import { analyzeDiscordInvite, isDiscordInvite } from "./analyzers/DiscordInvite";
 import { analyzeFileWithHybridAnalysis, analyzeUrlWithHybridAnalysis } from "./analyzers/HybridAnalysis";
 import { analyzeWithCertPL } from "./analyzers/CertPL";
 import { analyzeWithCrtSh } from "./analyzers/CrtSh";
 import { analyzeWithFishFish } from "./analyzers/FishFish";
+import { analyzeUrlHeuristics } from "./analyzers/LocalHeuristics";
 import { analyzeWithSucuri } from "./analyzers/Sucuri";
+import { analyzeWithWayback } from "./analyzers/WaybackMachine";
 import { analyzeFileWithRatterScanner, isJarFile } from "./analyzers/RatterScanner";
 import { analyzeUserReputation, getEnabledReputationServices, isUnifiedMode } from "./analyzers/userReputation";
 import { analyzeUserReputationEntry } from "./analyzers/reputationEntry";
 import { openFindUserByIdModal } from "./components/modals/FindUserByIdModal";
 import { openUbfbReportModal } from "./components/modals/UbfbReportModal";
 import { analyzeWithVirusTotal } from "./analyzers/VirusTotal";
-import { analyzeWithWhereGoes } from "./analyzers/WhereGoes";
+import { traceUrlDetailed } from "./analyzers/WhereGoes";
 import { runModularScan } from "./analyzers/ModularScan";
 import { autoAnalyzeMessage, extractUrlsFromMessage, manualAnalyzeUrls } from "./autoAnalyze";
 import { settings } from "./settings";
 import { getModulesSync } from "./modularScanStore";
-import { initFilters, setCustomWhitelist, setCustomBlocklist } from "./urlFilter";
-import { extractCdnFileUrls, truncateUrl } from "./utils";
+import { initFilters, isWhitelisted, parseDomainList, setCustomWhitelist, setCustomBlocklist } from "./urlFilter";
+import { extractCdnFileUrls, extractDomain, truncateUrl } from "./utils";
 
 async function genericAnalyze(messageId: string, url: string, analyzer: (url: string, silent: boolean) => Promise<any>, silent = false) {
     const result = await analyzer(url, silent);
@@ -112,9 +114,76 @@ function getServerSearchLinks(guildId: string) {
     ];
 }
 
+async function traceAndScanDestination(messageId: string, url: string, silent = false) {
+    const traced = await traceUrlDetailed(url, silent);
+    if (traced.analysis) {
+        handleAnalysis(messageId, traced.analysis, url);
+    }
+
+    if (traced.finalUrl && extractDomain(traced.finalUrl) !== extractDomain(url) && !isWhitelisted(traced.finalUrl)) {
+        const destUrl = traced.finalUrl;
+        const [certResult, fishResult] = await Promise.all([
+            analyzeWithCertPL(destUrl, true).catch(() => null),
+            analyzeWithFishFish(destUrl, true).catch(() => null)
+        ]);
+        if (certResult) handleAnalysis(messageId, certResult, destUrl);
+        if (fishResult) handleAnalysis(messageId, fishResult, destUrl);
+    }
+}
+
+function confirmThreatAction(
+    target: string,
+    threat: ThreatEntry,
+    kind: "link" | "file"
+): Promise<boolean> {
+    return new Promise<boolean>(resolve => {
+        let resolved = false;
+        const done = (block: boolean) => {
+            if (resolved) return;
+            resolved = true;
+            resolve(block);
+        };
+
+        const noun = kind === "link" ? "Link" : "File";
+        const title = threat.level === "malicious"
+            ? `Malicious ${noun} Detected`
+            : `Suspicious ${noun} Detected`;
+        const confirmColor = threat.level === "malicious"
+            ? "var(--button-danger-background)"
+            : "var(--button-outline-danger-text)";
+
+        Alerts.show({
+            title,
+            body: (
+                <div>
+                    <p style={{ marginBottom: "8px" }}>
+                        This {kind} has been flagged as <strong>{threat.level}</strong> by vAnalyzer:
+                    </p>
+                    <div style={{ padding: "8px", background: "var(--background-secondary)", borderRadius: "4px", marginBottom: "8px" }}>
+                        <code>{target}</code>
+                    </div>
+                    <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+                        {threat.reasons.map((r, i) => (
+                            <div key={i}>• {r}</div>
+                        ))}
+                    </div>
+                </div>
+            ),
+            confirmText: kind === "link" ? "Open Anyway" : "Download Anyway",
+            cancelText: "Cancel",
+            confirmColor,
+            onConfirm: () => done(false),
+            onCancel: () => done(true),
+            onCloseCallback: () => done(true)
+        });
+    });
+}
+
 const urlAnalyzers = [
     { id: "auto-url-checks", label: "Run all automatic checks", fn: null as null },
-    { id: "wg", label: "Trace URL with WhereGoes", fn: analyzeWithWhereGoes },
+    { id: "heuristics", label: "Check local heuristics (homoglyphs/typosquats)", fn: async (url: string) => analyzeUrlHeuristics(url) },
+    { id: "wg", label: "Trace URL with WhereGoes", fn: null as null, isTrace: true },
+    { id: "wayback", label: "Check archive history (Wayback Machine)", fn: analyzeWithWayback },
     { id: "crtsh", label: "Check certificates (crt.sh)", fn: analyzeWithCrtSh },
     { id: "certpl", label: "Check blocklist (CERT.PL)", fn: analyzeWithCertPL },
     { id: "fishfish", label: "Check phishing (FishFish)", fn: analyzeWithFishFish },
@@ -278,6 +347,8 @@ const messageCtxPatch: NavContextMenuPatchCallback = (children, { message }: { m
                     let action: (url: string) => void;
                     if (analyzer.fn) {
                         action = (url: string) => genericAnalyze(message.id, url, analyzer.fn!);
+                    } else if ("isTrace" in analyzer && analyzer.isTrace) {
+                        action = (url: string) => void traceAndScanDestination(message.id, url, false);
                     } else {
                         action = (url: string) => manualAnalyzeUrls(message, [url]);
                     }
@@ -346,52 +417,61 @@ const messageCtxPatch: NavContextMenuPatchCallback = (children, { message }: { m
             if (result) handleAnalysis(message.id, result, fileUrl);
         };
 
-        group.push(
-            <Menu.MenuItem
-                id="vc-analyze-modular-group"
-                label="Modular Scan"
-                icon={SafetyIcon}
-            >
-                {modularModules.map(module => {
-                    const isUrlMatch = module.type === "url" && hasUrls;
-                    const isFileMatch = module.type === "file" && hasAttachments;
+        const modularFiles = [
+            ...(message.attachments ?? []).map(a => ({ id: a.id, url: a.url, fileName: a.filename })),
+            ...cdnFiles.map(f => ({ id: f.url, url: f.url, fileName: f.fileName }))
+        ];
 
-                    if (!isUrlMatch && !isFileMatch) return null;
-
-                    return (
-                        <Menu.MenuItem
-                            id={`vc-analyze-modular-${module.id}`}
-                            key={module.id}
-                            label={module.name}
-                            action={() => {
-                                if (isUrlMatch) {
-                                    analyzeModular(module, urls[0], "");
-                                } else {
-                                    analyzeModular(module, message.attachments[0].url, message.attachments[0].filename);
-                                }
-                            }}
-                        >
-                            {isUrlMatch && urls.length > 1 && urls.map((url, i) => (
-                                <Menu.MenuItem
-                                    id={`vc-analyze-modular-${module.id}-${i}`}
-                                    key={url}
-                                    label={truncateUrl(url)}
-                                    action={() => analyzeModular(module, url, "")}
-                                />
-                            ))}
-                            {isFileMatch && message.attachments.length > 1 && message.attachments.map((attachment, i) => (
-                                <Menu.MenuItem
-                                    id={`vc-analyze-modular-${module.id}-${i}`}
-                                    key={attachment.id}
-                                    label={attachment.filename}
-                                    action={() => analyzeModular(module, attachment.url, attachment.filename)}
-                                />
-                            ))}
-                        </Menu.MenuItem>
-                    );
-                })}
-            </Menu.MenuItem>
+        const matchingModules = modularModules.filter(module =>
+            (module.type === "url" && hasUrls) || (module.type === "file" && modularFiles.length > 0)
         );
+
+        if (matchingModules.length > 0) {
+            group.push(
+                <Menu.MenuItem
+                    id="vc-analyze-modular-group"
+                    label="Modular Scan"
+                    icon={SafetyIcon}
+                >
+                    {matchingModules.map(module => {
+                        const isUrlMatch = module.type === "url" && hasUrls;
+                        const isFileMatch = module.type === "file" && modularFiles.length > 0;
+
+                        return (
+                            <Menu.MenuItem
+                                id={`vc-analyze-modular-${module.id}`}
+                                key={module.id}
+                                label={module.name}
+                                action={() => {
+                                    if (isUrlMatch) {
+                                        analyzeModular(module, normalUrls[0], "");
+                                    } else if (isFileMatch) {
+                                        analyzeModular(module, modularFiles[0].url, modularFiles[0].fileName);
+                                    }
+                                }}
+                            >
+                                {isUrlMatch && normalUrls.length > 1 && normalUrls.map((url, i) => (
+                                    <Menu.MenuItem
+                                        id={`vc-analyze-modular-${module.id}-${i}`}
+                                        key={url}
+                                        label={truncateUrl(url)}
+                                        action={() => analyzeModular(module, url, "")}
+                                    />
+                                ))}
+                                {isFileMatch && modularFiles.length > 1 && modularFiles.map((file, i) => (
+                                    <Menu.MenuItem
+                                        id={`vc-analyze-modular-${module.id}-${i}`}
+                                        key={file.id}
+                                        label={file.fileName}
+                                        action={() => analyzeModular(module, file.url, file.fileName)}
+                                    />
+                                ))}
+                            </Menu.MenuItem>
+                        );
+                    })}
+                </Menu.MenuItem>
+            );
+        }
     }
 };
 
@@ -524,11 +604,10 @@ export default definePlugin({
     async start() {
         await initFilters();
 
-        const wl = settings.store.customWhitelist;
-        if (wl) setCustomWhitelist(wl.split(",").map(s => s.trim()).filter(Boolean));
-
-        const bl = settings.store.customBlocklist;
-        if (bl) setCustomBlocklist(bl.split(",").map(s => s.trim()).filter(Boolean));
+        await Promise.all([
+            setCustomWhitelist(parseDomainList(settings.store.customWhitelist)),
+            setCustomBlocklist(parseDomainList(settings.store.customBlocklist)),
+        ]);
     },
 
     handleLinkClick(data: { href: string; }) {
@@ -537,49 +616,7 @@ export default definePlugin({
         const threat = getThreat(data.href);
         if (!threat) return false;
 
-        return new Promise<boolean>(resolve => {
-            let resolved = false;
-            const done = (block: boolean) => {
-                if (resolved) return;
-                resolved = true;
-                resolve(block);
-            };
-
-            let title: string;
-            let confirmColor: string;
-            if (threat.level === "malicious") {
-                title = "Malicious Link Detected";
-                confirmColor = "var(--button-danger-background)";
-            } else {
-                title = "Suspicious Link Detected";
-                confirmColor = "var(--button-outline-danger-text)";
-            }
-
-            Alerts.show({
-                title,
-                body: (
-                    <div>
-                        <p style={{ marginBottom: "8px" }}>
-                            This link has been flagged as <strong>{threat.level}</strong> by vAnalyzer:
-                        </p>
-                        <div style={{ padding: "8px", background: "var(--background-secondary)", borderRadius: "4px", marginBottom: "8px" }}>
-                            <code>{data.href}</code>
-                        </div>
-                        <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
-                            {threat.reasons.map((r, i) => (
-                                <div key={i}>• {r}</div>
-                            ))}
-                        </div>
-                    </div>
-                ),
-                confirmText: "Open Anyway",
-                cancelText: "Cancel",
-                confirmColor,
-                onConfirm: () => done(false),
-                onCancel: () => done(true),
-                onCloseCallback: () => done(true)
-            });
-        });
+        return confirmThreatAction(data.href, threat, "link");
     },
 
     handleFileDownload(url: string) {
@@ -588,7 +625,7 @@ export default definePlugin({
         const threat = getThreat(url);
         if (!threat) return false;
 
-        return true;
+        return confirmThreatAction(url, threat, "file");
     },
 
     flux: {

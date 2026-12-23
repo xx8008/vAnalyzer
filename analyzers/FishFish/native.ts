@@ -6,8 +6,11 @@
 
 import { IpcMainInvokeEvent } from "electron";
 
+import { fetchWithTimeout } from "../../nativeFetch";
+
 let cachedDomains: Set<string> | null = null;
 let lastFetch = 0;
+let inFlightFetch: Promise<Set<string>> | null = null;
 const CACHE_TTL = 60 * 60 * 1000;
 
 async function fetchDomainList(): Promise<Set<string>> {
@@ -16,21 +19,29 @@ async function fetchDomainList(): Promise<Set<string>> {
         return cachedDomains;
     }
 
-    const res = await fetch("https://api.fishfish.gg/v1/domains", {
-        headers: {
-            "accept": "application/json",
-            "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
+    if (inFlightFetch) return inFlightFetch;
+
+    inFlightFetch = (async () => {
+        const res = await fetchWithTimeout("https://api.fishfish.gg/v1/domains", {
+            headers: {
+                "accept": "application/json",
+                "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
+            }
+        }, 15_000);
+
+        if (!res.ok) {
+            throw new Error(`FishFish fetch failed: HTTP ${res.status}`);
         }
+
+        const domains: string[] = await res.json();
+        cachedDomains = new Set(domains.map(d => d.toLowerCase()));
+        lastFetch = Date.now();
+        return cachedDomains;
+    })().finally(() => {
+        inFlightFetch = null;
     });
 
-    if (!res.ok) {
-        throw new Error(`FishFish fetch failed: HTTP ${res.status}`);
-    }
-
-    const domains: string[] = await res.json();
-    cachedDomains = new Set(domains.map(d => d.toLowerCase()));
-    lastFetch = now;
-    return cachedDomains;
+    return inFlightFetch;
 }
 
 export async function queryFishFish(_: IpcMainInvokeEvent, domain: string): Promise<{ found: boolean; error?: string; }> {

@@ -7,6 +7,8 @@
 import { createHash } from "crypto";
 import { IpcMainInvokeEvent } from "electron";
 
+import { fetchWithTimeout } from "../../nativeFetch";
+
 function getUSADate() {
     const formatter = new Intl.DateTimeFormat("en-US", {
         timeZone: "America/New_York",
@@ -45,7 +47,7 @@ export async function traceUrl(_: IpcMainInvokeEvent, url: string) {
             php: generateHoneypotToken()
         });
 
-        const res = await fetch("https://wheregoes.com/trace/", {
+        const res = await fetchWithTimeout("https://wheregoes.com/trace/", {
             method: "POST",
             headers: {
                 "accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
@@ -64,7 +66,7 @@ export async function traceUrl(_: IpcMainInvokeEvent, url: string) {
             },
             body: body.toString(),
             redirect: "follow"
-        });
+        }, 20_000);
 
         const html = await res.text();
 

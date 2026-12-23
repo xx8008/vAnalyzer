@@ -18,12 +18,13 @@ import { analyzeBotProfile } from "./analyzers/BotProfile";
 import { runModularScan } from "./analyzers/ModularScan";
 import { analyzeWithSucuriDetailed } from "./analyzers/Sucuri";
 import { analyzeFileWithRatterScanner, isJarFile } from "./analyzers/RatterScanner";
+import { analyzeFilenameHeuristics, analyzeMaskedLinks, analyzeUrlHeuristics, isLikelyUrl } from "./analyzers/LocalHeuristics";
 import { analyzeWithVirusTotal } from "./analyzers/VirusTotal";
-import { analyzeWithWhereGoes } from "./analyzers/WhereGoes";
+import { traceUrlDetailed } from "./analyzers/WhereGoes";
 import { getModulesSync, ModularScanModule } from "./modularScanStore";
 import { settings } from "./settings";
 import { getBlocklistReason, isBlocklisted, isWhitelisted } from "./urlFilter";
-import { analyzerLimiter, extractCdnFileUrls, pruneMap } from "./utils";
+import { analyzerLimiter, extractCdnFileUrls, extractDomain, pruneMap } from "./utils";
 
 const URL_REGEX = /\b(?:https?:\/\/|www\.)[^\s<>"')\]]+|\b[a-z0-9][a-z0-9-]*\.[a-z]{2,}(?:\/[^\s<>"')\]]*)?\b/gi;
 const MARKDOWN_LINK_REGEX = /\[[^\]]+\]\((?:<)?([^\s)<>]+)(?:>)?\)/gi;
@@ -51,8 +52,9 @@ export function extractUrls(content: string): string[] {
     }
 
     return [...new Set(splitUrls)]
-        .map(url => normalizeUrl(url.trim()))
-        .filter(u => u.length > 0);
+        .map(url => url.trim())
+        .filter(u => u.length > 0 && isLikelyUrl(u))
+        .map(normalizeUrl);
 }
 
 function runScan(messageId: string, url: string, task: () => Promise<any>, label: string) {
@@ -62,8 +64,8 @@ function runScan(messageId: string, url: string, task: () => Promise<any>, label
 }
 
 function normalizeUrl(url: string): string {
-    if (url.toLowerCase().startsWith("http")) return url;
-    if (url.toLowerCase().startsWith("www.")) return `https://${url}`;
+    if (/^https?:\/\//i.test(url)) return url;
+    if (/^www\./i.test(url)) return `https://${url}`;
     return `https://${url}`;
 }
 
@@ -78,7 +80,7 @@ function addUrlsFromText(urls: Set<string>, text: unknown) {
     MARKDOWN_LINK_REGEX.lastIndex = 0;
     while ((markdownMatch = MARKDOWN_LINK_REGEX.exec(text)) !== null) {
         const candidate = markdownMatch[1];
-        if (candidate) {
+        if (candidate && isLikelyUrl(candidate)) {
             urls.add(normalizeUrl(candidate));
         }
     }
@@ -213,46 +215,64 @@ function analyzeUrlsAndInvites(
         }
     }
 
+    const shouldRunHeuristics = options.requireAutoScanToggle ? s.enableLocalHeuristics : true;
     const shouldScanUrls = options.requireAutoScanToggle ? s.autoScanUrls : true;
-    if (shouldScanUrls && normalUrls.length > 0) {
+    if ((shouldScanUrls || shouldRunHeuristics) && normalUrls.length > 0) {
         const skipUrls = options.respectDirectMessageOnly && s.autoScanUrlsDirectMessageOnly && !isDM(message.channel_id);
-        if (!skipUrls) {
-            for (const url of normalUrls) {
-                void (async () => {
-                    try {
-                        // if domain cannot be resolved, skip all checks and dont show any analysis
-                        if (s.autoScanUrlsSucuri) {
-                            const sucuriResult = await analyzeWithSucuriDetailed(url, true, true);
-                            if (sucuriResult.domainResolved === false) return;
-                            if (sucuriResult.analysis) {
-                                handleAnalysis(message.id, sucuriResult.analysis, url);
-                            }
-                        }
-
-                        const blockReason = getBlocklistReason(url);
-                        if (isBlocklisted(url) && blockReason) {
-                            handleAnalysis(message.id, {
-                                details: [{ message: `[Blocklist] ${url} is on ${blockReason}`, type: "malicious" }],
-                                timestamp: Date.now()
-                            }, url);
-                        }
-
-                        if (url.startsWith("http://")) {
-                            handleAnalysis(message.id, {
-                                details: [{ message: `[Security] Insecure protocol (HTTP): ${url}`, type: "suspicious" }],
-                                timestamp: Date.now()
-                            }, url);
-                        }
-
-                        if (s.autoScanUrlsCertPL) runScan(message.id, url, () => analyzeWithCertPL(url, true), "URL scan error");
-                        if (s.autoScanUrlsFishFish) runScan(message.id, url, () => analyzeWithFishFish(url, true), "URL scan error");
-                        if (s.autoScanUrlsWhereGoes) runScan(message.id, url, () => analyzeWithWhereGoes(url, true), "URL scan error");
-                        if (s.autoScanUrlsHybridAnalysis) runScan(message.id, url, () => analyzeUrlWithHybridAnalysis(url, true), "URL scan error");
-                    } catch (error) {
-                        console.error("[vAnalyzer] Auto URL scan failed:", error);
-                    }
-                })();
+        for (const url of normalUrls) {
+            if (shouldRunHeuristics) {
+                const heuristicResult = analyzeUrlHeuristics(url);
+                if (heuristicResult) handleAnalysis(message.id, heuristicResult, url);
             }
+
+            if (!shouldScanUrls || skipUrls) continue;
+
+            void (async () => {
+                try {
+                    // Run local blocklist & protocol checks before any remote DNS/API call
+                    // so an unresolved Sucuri response can never suppress them.
+                    const blockReason = getBlocklistReason(url);
+                    if (isBlocklisted(url) && blockReason) {
+                        handleAnalysis(message.id, {
+                            details: [{ message: `[Blocklist] ${url} is on ${blockReason}`, type: "malicious" }],
+                            timestamp: Date.now()
+                        }, url);
+                    }
+
+                    if (/^http:\/\//i.test(url)) {
+                        handleAnalysis(message.id, {
+                            details: [{ message: `[Security] Insecure protocol (HTTP): ${url}`, type: "suspicious" }],
+                            timestamp: Date.now()
+                        }, url);
+                    }
+
+                    // if domain cannot be resolved, skip remaining remote checks
+                    if (s.autoScanUrlsSucuri) {
+                        const sucuriResult = await analyzeWithSucuriDetailed(url, true, true);
+                        if (sucuriResult.domainResolved === false) return;
+                        if (sucuriResult.analysis) {
+                            handleAnalysis(message.id, sucuriResult.analysis, url);
+                        }
+                    }
+
+                    if (s.autoScanUrlsCertPL) runScan(message.id, url, () => analyzeWithCertPL(url, true), "URL scan error");
+                    if (s.autoScanUrlsFishFish) runScan(message.id, url, () => analyzeWithFishFish(url, true), "URL scan error");
+                    if (s.autoScanUrlsWhereGoes) {
+                        runScan(message.id, url, async () => {
+                            const traced = await traceUrlDetailed(url, true);
+                            if (traced.finalUrl && extractDomain(traced.finalUrl) !== extractDomain(url) && !isWhitelisted(traced.finalUrl)) {
+                                const destUrl = traced.finalUrl;
+                                if (s.autoScanUrlsCertPL) runScan(message.id, destUrl, () => analyzeWithCertPL(destUrl, true), "Redirect CERT.PL scan error");
+                                if (s.autoScanUrlsFishFish) runScan(message.id, destUrl, () => analyzeWithFishFish(destUrl, true), "Redirect FishFish scan error");
+                            }
+                            return traced.analysis;
+                        }, "URL scan error");
+                    }
+                    if (s.autoScanUrlsHybridAnalysis) runScan(message.id, url, () => analyzeUrlWithHybridAnalysis(url, true), "URL scan error");
+                } catch (error) {
+                    console.error("[vAnalyzer] Auto URL scan failed:", error);
+                }
+            })();
         }
     }
 
@@ -338,7 +358,12 @@ function matchesFilter(module: ModularScanModule, target: string): boolean {
     return true;
 }
 
-function runAutoModularScans(messageId: string, urls: string[], attachments: Message["attachments"]) {
+function runAutoModularScans(
+    messageId: string,
+    urls: string[],
+    attachments: Message["attachments"],
+    cdnFiles: Array<{ url: string; fileName: string; }> = []
+) {
     const modules = getModulesSync();
 
     for (const module of modules) {
@@ -351,10 +376,14 @@ function runAutoModularScans(messageId: string, urls: string[], attachments: Mes
             }
         }
 
-        if (module.type === "file" && attachments?.length) {
-            for (const attachment of attachments) {
+        if (module.type === "file") {
+            for (const attachment of attachments ?? []) {
                 if (!matchesFilter(module, attachment.filename)) continue;
                 runScan(messageId, attachment.url, () => runModularScan(module, attachment.url, attachment.filename, true), "Modular scan error");
+            }
+            for (const file of cdnFiles) {
+                if (!matchesFilter(module, file.fileName)) continue;
+                runScan(messageId, file.url, () => runModularScan(module, file.url, file.fileName, true), "Modular scan error");
             }
         }
     }
@@ -387,9 +416,44 @@ export function autoAnalyzeMessage(message: Message) {
         }
     }
 
+    // Local masked-link check (zero API calls) on message content & embed text
+    if (s.enableLocalHeuristics) {
+        const maskedResult = analyzeMaskedLinks(message.content ?? "");
+        if (maskedResult) handleAnalysis(message.id, maskedResult);
+
+        if (s.checkEmbeds) {
+            for (const embed of message.embeds ?? []) {
+                const embedText = [
+                    (embed as any).rawTitle,
+                    (embed as any).rawDescription,
+                    embed.title,
+                    embed.description,
+                    ...(Array.isArray(embed.fields) ? embed.fields.flatMap(f => [f?.name, f?.value]) : [])
+                ].filter((t): t is string => typeof t === "string" && t.length > 0).join("\n");
+                const embedMasked = analyzeMaskedLinks(embedText);
+                if (embedMasked) handleAnalysis(message.id, embedMasked);
+            }
+        }
+    }
+
     const urls = ephemeralMessage ? extractUrlsFromEmbeds(message) : extractUrlsFromMessage(message);
     const canScanFiles = !ephemeralMessage;
-    const scannableAttachments = (message.attachments ?? []).filter(isScannableAttachment);
+    const allAttachments = message.attachments ?? [];
+    const scannableAttachments = allAttachments.filter(isScannableAttachment);
+    const cdnFiles = extractCdnFileUrls(urls);
+
+    // Local filename heuristics (RTLO, double extensions, risky scripts/executables)
+    if (canScanFiles && s.enableLocalHeuristics) {
+        for (const attachment of allAttachments) {
+            const fileResult = analyzeFilenameHeuristics(attachment.filename ?? "");
+            if (fileResult) handleAnalysis(message.id, fileResult, attachment.url);
+        }
+        for (const file of cdnFiles) {
+            const fileResult = analyzeFilenameHeuristics(file.fileName);
+            if (fileResult) handleAnalysis(message.id, fileResult, file.url);
+        }
+    }
+
     if (urls.length === 0 && (!canScanFiles || scannableAttachments.length === 0)) return;
 
     const normalUrls = analyzeUrlsAndInvites(message, urls, {
@@ -426,25 +490,24 @@ export function autoAnalyzeMessage(message: Message) {
     }
 
     // auto-scan CDN file URLs 
+    const scannableCdnFiles = cdnFiles
+        .filter(f => !settings.store.ignoreMediaFiles || isScannableFileName(f.fileName));
     if (s.autoScanFiles) {
         const skipFiles = s.autoScanFilesDirectMessageOnly && !isDM(message.channel_id);
         if (!skipFiles) {
-            const cdnFiles = extractCdnFileUrls(urls)
-                .filter(f => !settings.store.ignoreMediaFiles || isScannableFileName(f.fileName));
-
-            if (cdnFiles.length > 0) {
+            if (scannableCdnFiles.length > 0) {
                 if (s.autoScanFilesVirusTotal) {
-                    for (const file of cdnFiles) {
+                    for (const file of scannableCdnFiles) {
                         runScan(message.id, file.url, () => analyzeWithVirusTotal(message.id, file.url, true), "CDN file scan error");
                     }
                 }
                 if (s.autoScanFilesHybridAnalysis) {
-                    for (const file of cdnFiles) {
+                    for (const file of scannableCdnFiles) {
                         runScan(message.id, file.url, () => analyzeFileWithHybridAnalysis(file.url, file.fileName, true), "CDN file scan error");
                     }
                 }
                 if (s.autoScanFilesRatterScanner) {
-                    for (const file of cdnFiles.filter(f => isJarFile(f.fileName))) {
+                    for (const file of scannableCdnFiles.filter(f => isJarFile(f.fileName))) {
                         runScan(message.id, file.url, () => analyzeFileWithRatterScanner(file.url, file.fileName, true), "CDN file scan error");
                     }
                 }
@@ -453,5 +516,5 @@ export function autoAnalyzeMessage(message: Message) {
     }
 
     // autorun modular scans that have autoScan enabled
-    runAutoModularScans(message.id, normalUrls, canScanFiles ? scannableAttachments : []);
+    runAutoModularScans(message.id, normalUrls, canScanFiles ? scannableAttachments : [], scannableCdnFiles);
 }

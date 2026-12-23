@@ -6,6 +6,8 @@
 
 import { IpcMainInvokeEvent } from "electron";
 
+import { fetchWithTimeout } from "../../nativeFetch";
+
 export interface CrtShEntry {
     issuer_ca_id: number;
     issuer_name: string;
@@ -20,12 +22,12 @@ export interface CrtShEntry {
 
 export async function queryCrtSh(_: IpcMainInvokeEvent, domain: string): Promise<{ status: number; data: CrtShEntry[] | null; error?: string; }> {
     try {
-        const res = await fetch(`https://crt.sh/?q=${encodeURIComponent(domain)}&output=json`, {
+        const res = await fetchWithTimeout(`https://crt.sh/?q=${encodeURIComponent(domain)}&output=json`, {
             headers: {
                 "accept": "application/json",
                 "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
             }
-        });
+        }, 15_000);
 
         if (!res.ok) {
             return { status: res.status, data: null, error: `HTTP ${res.status}` };

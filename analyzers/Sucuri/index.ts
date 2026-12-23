@@ -6,9 +6,11 @@
 
 import { PluginNative } from "@utils/types";
 
-import { AnalysisValue, safeToast } from "../../utils";
+import { getCachedResult, setCachedResult } from "../../resultCache";
+import { AnalysisValue, extractDomain, safeToast } from "../../utils";
 
 const Native = VencordNative.pluginHelpers.vAnalyzer as PluginNative<typeof import("./native")>;
+const SUCURI_CACHE_TTL_MS = 10 * 60 * 1000;
 
 interface SucuriDetailedResult {
     analysis: AnalysisValue | null;
@@ -39,6 +41,24 @@ export async function analyzeWithSucuriDetailed(
     silent = false,
     suppressUnresolvedResult = false
 ): Promise<SucuriDetailedResult> {
+    const cacheKey = `sucuri:${extractDomain(url)}`;
+    const cached = getCachedResult<SucuriDetailedResult>(cacheKey);
+    if (cached) {
+        if (cached.domainResolved === false && !suppressUnresolvedResult) {
+            return {
+                analysis: {
+                    details: [{
+                        message: "[Sucuri] Domain could not be resolved (DNS lookup failed: the domain may not exist or is expired or has no DNS records)",
+                        type: "error"
+                    }],
+                    timestamp: Date.now()
+                },
+                domainResolved: false
+            };
+        }
+        return cached;
+    }
+
     if (!silent) safeToast(`Scanning reputation for ${url} (Sucuri)...`);
 
     const result = await Native.querySucuri(url);
@@ -64,6 +84,7 @@ export async function analyzeWithSucuriDetailed(
     // if IP is unknown
     if (ip === "Unknown") {
         if (!silent) safeToast(`Sucuri: ${url} could not be resolved`, "critical");
+        setCachedResult<SucuriDetailedResult>(cacheKey, { analysis: null, domainResolved: false }, SUCURI_CACHE_TTL_MS);
 
         if (suppressUnresolvedResult) {
             return { analysis: null, domainResolved: false };
@@ -106,14 +127,14 @@ export async function analyzeWithSucuriDetailed(
     if (warningMessages.length > 0) {
         details.push({
             message: `[Sucuri] Threats: ${warningMessages.join(", ")}`,
-            type: "neutral"
+            type: "malicious"
         });
     }
 
     if (detectedBlacklists.length > 0) {
         details.push({
             message: `[Sucuri] Blacklists: ${detectedBlacklists.map((b: any) => b.vendor || "unknown vendor").join(", ")}`,
-            type: "neutral"
+            type: "malicious"
         });
     } else {
         details.push({ message: "[Sucuri] Not detected on major blacklists", type: "safe" });
@@ -128,7 +149,9 @@ export async function analyzeWithSucuriDetailed(
         }
     }
 
-    return { analysis: { details, timestamp: Date.now() }, domainResolved: true };
+    const detailedResult: SucuriDetailedResult = { analysis: { details, timestamp: Date.now() }, domainResolved: true };
+    setCachedResult(cacheKey, detailedResult, SUCURI_CACHE_TTL_MS);
+    return detailedResult;
 }
 
 export async function analyzeWithSucuri(url: string, silent = false): Promise<AnalysisValue | null> {
