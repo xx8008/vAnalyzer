@@ -16,22 +16,27 @@ const VT_CACHE_TTL_MS = 15 * 60 * 1000;
 function buildDetails(stats: any): AnalysisValue["details"] {
     const details: AnalysisValue["details"] = [];
 
-    const total = stats.malicious + stats.suspicious + stats.harmless + stats.undetected;
+    const malicious = Number(stats?.malicious) || 0;
+    const suspicious = Number(stats?.suspicious) || 0;
+    const harmless = Number(stats?.harmless) || 0;
+    const undetected = Number(stats?.undetected) || 0;
+
+    const total = malicious + suspicious + harmless + undetected;
     if (total === 0) {
         details.push({ message: "[VT] No analysis results available", type: "neutral" });
         return details;
     }
 
     let type: "malicious" | "suspicious" | "safe";
-    if (stats.malicious > 0) {
+    if (malicious > 0) {
         type = "malicious";
-    } else if (stats.suspicious > 0) {
+    } else if (suspicious > 0) {
         type = "suspicious";
     } else {
         type = "safe";
     }
     details.push({
-        message: `[VT] Engines: ${stats.malicious} mal / ${stats.suspicious} sus / ${stats.harmless + stats.undetected} safe`,
+        message: `[VT] Engines: ${malicious} mal / ${suspicious} sus / ${harmless + undetected} safe`,
         type
     });
 

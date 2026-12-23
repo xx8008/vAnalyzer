@@ -56,6 +56,9 @@ export interface DiscordGuildWidgetData {
 }
 
 export async function queryDiscordInvite(_: IpcMainInvokeEvent, inviteCode: string): Promise<{ status: number; data: DiscordInviteData | null; error?: string; }> {
+    if (!/^[a-zA-Z0-9-]{2,64}$/.test(inviteCode)) {
+        return { status: 400, data: null, error: "Invalid invite code" };
+    }
     try {
         const res = await fetchWithTimeout(`https://discord.com/api/v10/invites/${encodeURIComponent(inviteCode)}?with_counts=true`, {
             headers: {
@@ -76,6 +79,9 @@ export async function queryDiscordInvite(_: IpcMainInvokeEvent, inviteCode: stri
 }
 
 export async function queryDiscordGuildWidget(_: IpcMainInvokeEvent, guildId: string): Promise<{ status: number; data: DiscordGuildWidgetData | null; error?: string; }> {
+    if (!/^\d{17,20}$/.test(guildId)) {
+        return { status: 400, data: null, error: "Invalid guild ID" };
+    }
     try {
         const res = await fetchWithTimeout(`https://canary.discord.com/api/v10/guilds/${encodeURIComponent(guildId)}/widget.json`, {
             headers: {

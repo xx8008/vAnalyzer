@@ -6,12 +6,13 @@
 
 import { IpcMainInvokeEvent } from "electron";
 
-import { fetchWithTimeout } from "../../nativeFetch";
+import { fetchWithTimeout, readResponseWithLimit } from "../../nativeFetch";
 
 let cachedDomains: Set<string> | null = null;
 let lastFetch = 0;
 let inFlightFetch: Promise<Set<string>> | null = null;
 const CACHE_TTL = 30 * 60 * 1000;
+const MAX_CERTPL_BYTES = 20 * 1024 * 1024;
 
 async function fetchList(): Promise<Set<string>> {
     const now = Date.now();
@@ -33,7 +34,8 @@ async function fetchList(): Promise<Set<string>> {
             throw new Error(`CERT.PL fetch failed: HTTP ${res.status}`);
         }
 
-        const entries = await res.json() as Array<{ DomainAddress?: string; }>;
+        const raw = await readResponseWithLimit(res, MAX_CERTPL_BYTES);
+        const entries = JSON.parse(raw.toString("utf-8")) as Array<{ DomainAddress?: string; }>;
         const domainSet = new Set<string>();
         if (Array.isArray(entries)) {
             for (const entry of entries) {

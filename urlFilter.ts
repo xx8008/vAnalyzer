@@ -167,11 +167,22 @@ export async function loadFmhyBlocklist(): Promise<void> {
     }
 }
 
+const MAX_FMHY_BYTES = 5 * 1024 * 1024;
+
 export async function fetchFmhyBlocklist(): Promise<number> {
     try {
-        const res = await fetch("https://raw.githubusercontent.com/fmhy/FMHYFilterlist/main/filterlist.txt");
+        const res = await fetch("https://raw.githubusercontent.com/fmhy/FMHYFilterlist/main/filterlist.txt", {
+            signal: AbortSignal.timeout(15_000)
+        });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const contentLength = Number(res.headers.get("content-length"));
+        if (Number.isFinite(contentLength) && contentLength > MAX_FMHY_BYTES) {
+            throw new Error("FMHY blocklist exceeds size limit");
+        }
         const text = await res.text();
+        if (text.length > MAX_FMHY_BYTES) {
+            throw new Error("FMHY blocklist exceeds size limit");
+        }
         const domains = parseFmhyFilterlist(text);
         fmhyBlocklist = new Set(domains);
         await DataStore.set(STORE_KEY_FMHY_CACHE, { domains, fetchedAt: Date.now() });

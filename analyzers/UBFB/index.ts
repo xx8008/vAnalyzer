@@ -76,8 +76,18 @@ export async function reportUserToUbfb(
 
 /** Proofs come back as relative paths such as "proofs/<uuid>.png". */
 function proofUrl(proof: string): string {
+    if (typeof proof !== "string" || !proof.trim()) return "";
     if (/^https?:\/\//i.test(proof)) return proof;
-    return `https://ubfb-api.theindiebrand.es/cdn/${proof.replace(/^\/+/, "")}`;
+    try {
+        const base = "https://ubfb-api.theindiebrand.es/cdn/";
+        const resolved = new URL(proof.replace(/^\/+/, ""), base);
+        if (resolved.origin !== "https://ubfb-api.theindiebrand.es" || !resolved.pathname.startsWith("/cdn/")) {
+            return "";
+        }
+        return resolved.toString();
+    } catch {
+        return "";
+    }
 }
 
 /** Structured view of the lookup, for the reputation modal. */
@@ -108,8 +118,9 @@ export async function describeUbfb(userId: string, userName: string): Promise<Re
         fields.push({ label: "Via", value: entry.intermediaryUsername });
     }
 
-    for (const proof of entry?.proofs ?? []) {
-        fields.push({ label: "Proof", value: proofUrl(proof), link: true });
+    for (const proof of Array.isArray(entry?.proofs) ? entry.proofs : []) {
+        const url = proofUrl(proof);
+        if (url) fields.push({ label: "Proof", value: url, link: true });
     }
 
     return {

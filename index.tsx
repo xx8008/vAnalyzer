@@ -81,6 +81,7 @@ function buildReputationMenuItems(messageId: string | undefined, userId: string,
 }
 
 function openExternal(url: string) {
+    if (!/^https:\/\//i.test(url)) return;
     VencordNative.native.openExternal(url);
 }
 

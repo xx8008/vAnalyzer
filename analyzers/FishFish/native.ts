@@ -6,12 +6,13 @@
 
 import { IpcMainInvokeEvent } from "electron";
 
-import { fetchWithTimeout } from "../../nativeFetch";
+import { fetchWithTimeout, readResponseWithLimit } from "../../nativeFetch";
 
 let cachedDomains: Set<string> | null = null;
 let lastFetch = 0;
 let inFlightFetch: Promise<Set<string>> | null = null;
 const CACHE_TTL = 60 * 60 * 1000;
+const MAX_FISHFISH_BYTES = 10 * 1024 * 1024;
 
 async function fetchDomainList(): Promise<Set<string>> {
     const now = Date.now();
@@ -33,8 +34,12 @@ async function fetchDomainList(): Promise<Set<string>> {
             throw new Error(`FishFish fetch failed: HTTP ${res.status}`);
         }
 
-        const domains: string[] = await res.json();
-        cachedDomains = new Set(domains.map(d => d.toLowerCase()));
+        const raw = await readResponseWithLimit(res, MAX_FISHFISH_BYTES);
+        const domains = JSON.parse(raw.toString("utf-8"));
+        if (!Array.isArray(domains)) {
+            throw new Error("Unexpected FishFish response format");
+        }
+        cachedDomains = new Set(domains.filter((d): d is string => typeof d === "string").map(d => d.toLowerCase()));
         lastFetch = Date.now();
         return cachedDomains;
     })().finally(() => {

@@ -31,7 +31,11 @@ export async function analyzeUserWithCordCat(userId: string, username: string): 
     }
 
     const { data } = result;
-    const statements: any[] = data.statements ?? [];
+    if (!data || typeof data !== "object") {
+        safeToast("CordCat returned an invalid response.", "critical");
+        return;
+    }
+    const statements: any[] = Array.isArray(data.statements) ? data.statements : [];
     const breachCount: number = data.breach?.resultsCount ?? 0;
 
     const parts: string[] = [];

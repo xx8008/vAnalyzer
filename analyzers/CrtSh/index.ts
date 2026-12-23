@@ -22,8 +22,8 @@ export async function analyzeWithCrtSh(url: string, silent = false): Promise<Ana
 
     const result = await Native.queryCrtSh(domain);
 
-    if (result.status !== 200 || !result.data) {
-        if (!silent) safeToast(`Certificate lookup failed: ${result.error ?? "unknown error"}`, "critical");
+    if (result.status !== 200 || !Array.isArray(result.data)) {
+        if (!silent) safeToast(`Certificate lookup failed: ${result.error ?? "invalid response"}`, "critical");
         return null;
     }
 

@@ -203,7 +203,7 @@ export async function analyzeFileWithHybridAnalysis(fileUrl: string, fileName: s
         if (!silent) safeToast(`SHA-256: ${hashResult.sha256}. Searching...`);
 
         const search = await Native.hybridAnalysisSearchHash(apiKey, hashResult.sha256);
-        if (search.status === 200 && search.data?.reports?.length > 0) {
+        if (search.status === 200 && Array.isArray(search.data?.reports) && search.data.reports.length > 0) {
             if (!silent) safeToast(`Found ${search.data.reports.length} existing report(s)`, "success");
             return { details: buildHashDetails(search.data.reports, hashResult.sha256), timestamp: Date.now() };
         }

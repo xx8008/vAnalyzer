@@ -6,7 +6,7 @@
 
 import { IpcMainInvokeEvent } from "electron";
 
-import { fetchFileBuffer, fetchWithTimeout } from "../../nativeFetch";
+import { fetchFileBuffer, fetchWithTimeout, readResponseWithLimit } from "../../nativeFetch";
 
 export interface RatterScannerResult {
     hash: string;
@@ -38,7 +38,8 @@ export async function queryRatterScanner(_: IpcMainInvokeEvent, fileUrl: string)
 
         let data: any;
         try {
-            data = await res.json();
+            const raw = await readResponseWithLimit(res, 1 * 1024 * 1024);
+            data = JSON.parse(raw.toString("utf-8"));
         } catch {
             return { hash: sha256, error: `Invalid response from Ratter Scanner (HTTP ${res.status})` };
         }

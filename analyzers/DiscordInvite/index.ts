@@ -180,23 +180,25 @@ export async function analyzeDiscordInvite(url: string, silent = false): Promise
     const widgetResult = await Native.queryDiscordGuildWidget(guild.id);
     if (widgetResult.status === 200 && widgetResult.data) {
         const widget = widgetResult.data;
+        const members = Array.isArray(widget.members) ? widget.members : [];
+        const presenceCount = typeof widget.presence_count === "number" ? widget.presence_count : 0;
         details.push({
-            message: `[Discord] Public member list available | Online: ${widget.presence_count.toLocaleString()} | Listed: ${widget.members.length.toLocaleString()}`,
+            message: `[Discord] Public member list available | Online: ${presenceCount.toLocaleString()} | Listed: ${members.length.toLocaleString()}`,
             type: "neutral"
         });
 
-        if (widget.members.length > 0) {
+        if (members.length > 0) {
             details.push({
                 message: "[Discord] Connected Members",
                 type: "neutral",
-                discordConnectedMembers: widget.members.slice(0, 50).map(member => ({
+                discordConnectedMembers: members.slice(0, 50).map(member => ({
                     id: member.id,
                     username: member.username,
                     status: member.status,
                     avatar_url: member.avatar_url,
                     activityName: member.activity?.name
                 })),
-                discordPresenceCount: widget.presence_count
+                discordPresenceCount: presenceCount
             });
         }
     }

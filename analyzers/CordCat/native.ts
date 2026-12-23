@@ -10,13 +10,18 @@ import { fetchWithTimeout } from "../../nativeFetch";
 
 // https://cord.cat/docs
 
-const MAX_CACHE = 4;
+const MAX_CACHE = 16;
+const CACHE_TTL_MS = 10 * 60 * 1000;
 const resultCache = new Map<string, { data: any; ts: number; }>();
 
-function evictOldest() {
-    if (resultCache.size >= MAX_CACHE) {
+function evictExpiredAndOldest(now: number) {
+    for (const [k, v] of resultCache.entries()) {
+        if (now - v.ts > CACHE_TTL_MS) resultCache.delete(k);
+    }
+    while (resultCache.size >= MAX_CACHE) {
         const oldestKey = resultCache.keys().next().value;
-        if (oldestKey) resultCache.delete(oldestKey);
+        if (!oldestKey) break;
+        resultCache.delete(oldestKey);
     }
 }
 
@@ -25,13 +30,15 @@ export async function queryCordCat(_: IpcMainInvokeEvent, userId: string, apiKey
         return { status: 400, data: "Invalid Discord user ID" };
     }
 
+    const now = Date.now();
     const cached = resultCache.get(userId);
-    if (cached) {
+    if (cached && now - cached.ts <= CACHE_TTL_MS) {
         // move to end
         resultCache.delete(userId);
         resultCache.set(userId, cached);
         return { status: 200, data: cached.data };
     }
+    if (cached) resultCache.delete(userId);
 
     try {
         const res = await fetchWithTimeout(`https://api.cord.cat/api/v2/query/${encodeURIComponent(userId)}`, {
@@ -47,7 +54,7 @@ export async function queryCordCat(_: IpcMainInvokeEvent, userId: string, apiKey
         }
 
         const data = await res.json();
-        evictOldest();
+        evictExpiredAndOldest(Date.now());
         resultCache.set(userId, { data, ts: Date.now() });
         return { status: 200, data };
     } catch (e) {

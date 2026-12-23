@@ -7,7 +7,7 @@
 import { createHash } from "crypto";
 import { IpcMainInvokeEvent } from "electron";
 
-import { fetchWithTimeout } from "../../nativeFetch";
+import { fetchWithTimeout, readResponseWithLimit } from "../../nativeFetch";
 
 function getUSADate() {
     const formatter = new Intl.DateTimeFormat("en-US", {
@@ -68,7 +68,8 @@ export async function traceUrl(_: IpcMainInvokeEvent, url: string) {
             redirect: "follow"
         }, 20_000);
 
-        const html = await res.text();
+        const htmlBuffer = await readResponseWithLimit(res, 2 * 1024 * 1024);
+        const html = htmlBuffer.toString("utf-8");
 
         const debug = {
             responseStatus: res.status,

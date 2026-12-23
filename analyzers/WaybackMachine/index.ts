@@ -34,9 +34,9 @@ export async function analyzeWithWayback(url: string, silent = false): Promise<A
     }
 
     const details: AnalysisValue["details"] = [];
-    const snapshot = result.data.archived_snapshots.closest;
+    const snapshot = result.data.archived_snapshots?.closest;
 
-    if (!snapshot || !snapshot.available) {
+    if (!snapshot || !snapshot.available || typeof snapshot.timestamp !== "string") {
         details.push({
             message: `No snapshots found for ${domain}`,
             type: "suspicious"

@@ -116,8 +116,8 @@ export async function analyzeWithSucuriDetailed(
         type: ratingType
     });
 
-    const cdn = site.cdn?.join(", ") || "None";
-    const software = site.running_on?.join(", ") || "Unknown";
+    const cdn = Array.isArray(site.cdn) && site.cdn.length ? site.cdn.join(", ") : "None";
+    const software = Array.isArray(site.running_on) && site.running_on.length ? site.running_on.join(", ") : "Unknown";
 
     details.push({
         message: `[Sucuri] IP: ${ip} | CDN: ${cdn} | Server: ${software}`,
