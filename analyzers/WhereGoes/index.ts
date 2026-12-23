@@ -52,7 +52,7 @@ function parseTraceHtml(html: string): TraceHop[] {
             }
         }
 
-        if (step > 0 && url) {
+        if (step > 0 && url && /^https?:\/\//i.test(url)) {
             hops.push({ step, statusCode, url });
         }
     }

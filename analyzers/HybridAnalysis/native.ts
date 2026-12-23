@@ -69,7 +69,11 @@ export async function hybridAnalysisQuickScanUrl(_: IpcMainInvokeEvent, apiKey: 
 
 export async function hybridAnalysisGetScan(_: IpcMainInvokeEvent, apiKey: string, scanId: string) {
     try {
-        const res = await fetchWithTimeout(`${BASE_URL}/quick-scan/${scanId}`, {
+        if (!/^[a-f0-9-]{8,64}$/i.test(scanId)) {
+            return { status: -1, data: null, error: "Invalid Hybrid Analysis scan ID" };
+        }
+
+        const res = await fetchWithTimeout(`${BASE_URL}/quick-scan/${encodeURIComponent(scanId)}`, {
             headers: {
                 "api-key": apiKey,
                 "accept": "application/json"

@@ -32,7 +32,7 @@ import { openUbfbReportModal } from "./components/modals/UbfbReportModal";
 import { analyzeWithVirusTotal } from "./analyzers/VirusTotal";
 import { traceUrlDetailed } from "./analyzers/WhereGoes";
 import { runModularScan } from "./analyzers/ModularScan";
-import { autoAnalyzeMessage, extractUrlsFromMessage, manualAnalyzeUrls } from "./autoAnalyze";
+import { autoAnalyzeMessage, clearAnalyzedMessage, extractUrlsFromMessage, manualAnalyzeUrls } from "./autoAnalyze";
 import { settings } from "./settings";
 import { getModulesSync } from "./modularScanStore";
 import { initFilters, isWhitelisted, parseDomainList, setCustomWhitelist, setCustomBlocklist } from "./urlFilter";
@@ -631,6 +631,13 @@ export default definePlugin({
     flux: {
         MESSAGE_CREATE({ message, optimistic }: { message: Message; optimistic: boolean; }) {
             if (optimistic) return;
+            autoAnalyzeMessage(message);
+        },
+        MESSAGE_UPDATE({ message }: { message: Message; }) {
+            if (!message?.id) return;
+            // Only re-scan when message body/embeds/attachments changed (ignore pins/reactions).
+            if (message.content === undefined && message.embeds === undefined && message.attachments === undefined) return;
+            clearAnalyzedMessage(message.id);
             autoAnalyzeMessage(message);
         }
     },

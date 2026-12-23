@@ -6,6 +6,8 @@
 
 import { IpcMainInvokeEvent } from "electron";
 
+import { fetchWithTimeout } from "../../nativeFetch";
+
 // https://cord.cat/docs
 
 const MAX_CACHE = 4;
@@ -19,6 +21,10 @@ function evictOldest() {
 }
 
 export async function queryCordCat(_: IpcMainInvokeEvent, userId: string, apiKey: string): Promise<{ status: number; data: any; }> {
+    if (!/^\d{17,20}$/.test(userId)) {
+        return { status: 400, data: "Invalid Discord user ID" };
+    }
+
     const cached = resultCache.get(userId);
     if (cached) {
         // move to end
@@ -28,13 +34,13 @@ export async function queryCordCat(_: IpcMainInvokeEvent, userId: string, apiKey
     }
 
     try {
-        const res = await fetch(`https://api.cord.cat/api/v2/query/${userId}`, {
+        const res = await fetchWithTimeout(`https://api.cord.cat/api/v2/query/${encodeURIComponent(userId)}`, {
             headers: {
                 "accept": "application/json",
                 "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
                 "authorization": `Bearer ${apiKey}`,
             }
-        });
+        }, 15_000);
 
         if (!res.ok) {
             return { status: res.status, data: await res.text() };

@@ -221,12 +221,16 @@ export function CordCatModal({ data }: { data: any; }) {
     const fivemResults: FivemResult[] = Array.isArray(data.fivem?.data?.results) ? data.fivem.data.results : [];
     const fivemTotal: number = data.fivem?.data?.total ?? fivemResults.length;
 
-    const avatar = u.avatar
-        ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.${u.avatar.startsWith("a_") ? "gif" : "png"}?size=80`
+    const safeUserId = /^\d{17,20}$/.test(String(u.id ?? "")) ? String(u.id) : null;
+    const safeAvatarHash = typeof u.avatar === "string" && /^[a-z0-9_]+$/i.test(u.avatar) ? u.avatar : null;
+    const safeBannerHash = typeof u.banner === "string" && /^[a-z0-9_]+$/i.test(u.banner) ? u.banner : null;
+
+    const avatar = safeUserId && safeAvatarHash
+        ? `https://cdn.discordapp.com/avatars/${safeUserId}/${safeAvatarHash}.${safeAvatarHash.startsWith("a_") ? "gif" : "png"}?size=80`
         : "https://cdn.discordapp.com/embed/avatars/0.png";
 
-    const banner = u.banner
-        ? `https://cdn.discordapp.com/banners/${u.id}/${u.banner}.${u.banner.startsWith("a_") ? "gif" : "png"}?size=480`
+    const banner = safeUserId && safeBannerHash
+        ? `https://cdn.discordapp.com/banners/${safeUserId}/${safeBannerHash}.${safeBannerHash.startsWith("a_") ? "gif" : "png"}?size=480`
         : null;
 
     const handle = u.discriminator && u.discriminator !== "0"

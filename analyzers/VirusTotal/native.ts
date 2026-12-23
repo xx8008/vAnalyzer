@@ -80,9 +80,12 @@ export async function makeVirusTotalRequest(_: IpcMainInvokeEvent, apiKey: strin
 export async function getVirusTotalFileReport(_: IpcMainInvokeEvent, apiKey: string, fileId: string) {
     try {
         const decodedString = Buffer.from(fileId, "base64").toString("utf-8");
-        const md5 = decodedString.split(":")[0];
+        const hash = decodedString.split(":")[0]?.trim() ?? "";
+        if (!/^(?:[a-f0-9]{32}|[a-f0-9]{64})$/i.test(hash)) {
+            throw new Error("Invalid VirusTotal file hash in analysis ID");
+        }
 
-        const res = await fetchWithTimeout(`https://www.virustotal.com/api/v3/files/${md5}`, {
+        const res = await fetchWithTimeout(`https://www.virustotal.com/api/v3/files/${encodeURIComponent(hash)}`, {
             headers: { "x-apikey": apiKey }
         }, 15_000);
 

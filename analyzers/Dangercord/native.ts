@@ -6,14 +6,20 @@
 
 import { IpcMainInvokeEvent } from "electron";
 
+import { fetchWithTimeout } from "../../nativeFetch";
+
 export async function lookupDangeCordProfile(_: IpcMainInvokeEvent, apiKey: string, memberId: string) {
+    if (!/^\d{17,20}$/.test(memberId)) {
+        return { status: 400, data: "Invalid Discord user ID" };
+    }
+
     try {
-        const vtUrl = `https://dangercord.com/api/v1/user/${memberId}`;
-        const res = await fetch(vtUrl, {
+        const vtUrl = `https://dangercord.com/api/v1/user/${encodeURIComponent(memberId)}`;
+        const res = await fetchWithTimeout(vtUrl, {
             headers: {
                 "Authorization": `Bearer ${apiKey}`,
             }
-        });
+        }, 15_000);
 
         if (!res.ok) {
             const errorBody = await res.text();

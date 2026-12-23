@@ -6,6 +6,8 @@
 
 import { IpcMainInvokeEvent } from "electron";
 
+import { fetchWithTimeout } from "../../nativeFetch";
+
 const BASE_URL = "https://apis.ebixcloud.com/apis/xnprotect";
 
 export interface XnProtectBan {
@@ -22,12 +24,12 @@ export async function queryXnProtect(_: IpcMainInvokeEvent, userId: string): Pro
     if (!/^\d{17,20}$/.test(userId)) return { error: "Invalid Discord user ID" };
 
     try {
-        const res = await fetch(`${BASE_URL}/banglobal?id=${encodeURIComponent(userId)}`, {
+        const res = await fetchWithTimeout(`${BASE_URL}/banglobal?id=${encodeURIComponent(userId)}`, {
             headers: {
                 "accept": "application/json",
                 "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36"
             }
-        });
+        }, 15_000);
 
         if (res.status === 429) return { error: "Rate limited by XN Protect, try again shortly" };
 

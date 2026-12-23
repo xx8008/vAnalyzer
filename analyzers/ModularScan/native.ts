@@ -22,12 +22,22 @@ export interface ModularScanModule {
     filter: { type: "none" | "contains" | "regex"; pattern: string; };
 }
 
-function replacePlaceholders(template: string, vars: Record<string, string>): string {
+function replacePlaceholders(template: string, vars: Record<string, string>, escapeJson = false): string {
     let result = template;
     for (const [key, value] of Object.entries(vars)) {
-        result = result.replaceAll(`{{${key}}}`, value);
+        const safeValue = escapeJson ? JSON.stringify(value).slice(1, -1) : value;
+        result = result.replaceAll(`{{${key}}}`, safeValue);
     }
     return result;
+}
+
+function sanitizeHeaderValue(value: string): string {
+    return value.replace(/[\r\n]+/g, " ").trim();
+}
+
+function sanitizeFileName(name: string): string {
+    const cleaned = (name || "file").replace(/[\r\n\0/\\]+/g, "_").trim();
+    return cleaned || "file";
 }
 
 export async function executeModularScan(
@@ -37,17 +47,24 @@ export async function executeModularScan(
     fileName: string
 ) {
     try {
+        const safeFileName = sanitizeFileName(fileName);
         const vars: Record<string, string> = {
             fileUrl,
-            fileName,
+            fileName: safeFileName,
             url: fileUrl,
         };
 
         const targetUrl = replacePlaceholders(module.url, vars);
+        const parsedTarget = new URL(targetUrl);
+        if (parsedTarget.protocol !== "https:" && parsedTarget.protocol !== "http:") {
+            throw new Error(`Unsupported Modular Scan protocol: ${parsedTarget.protocol}`);
+        }
 
         const headers: Record<string, string> = {};
         for (const [k, v] of Object.entries(module.headers)) {
-            headers[replacePlaceholders(k, vars)] = replacePlaceholders(v, vars);
+            const hk = sanitizeHeaderValue(replacePlaceholders(k, vars));
+            if (!hk) continue;
+            headers[hk] = sanitizeHeaderValue(replacePlaceholders(v, vars));
         }
 
         let body: any = undefined;
@@ -57,7 +74,7 @@ export async function executeModularScan(
 
             if (module.type === "file" && module.fileField) {
                 const { buffer, contentType } = await fetchFileBuffer(fileUrl);
-                const file = new File([new Uint8Array(buffer)], fileName || "file", { type: contentType });
+                const file = new File([new Uint8Array(buffer)], safeFileName, { type: contentType });
                 formData.append(module.fileField, file);
             }
 
@@ -67,13 +84,13 @@ export async function executeModularScan(
 
             body = formData;
         } else if (module.bodyType === "json") {
-            body = replacePlaceholders(module.jsonTemplate, vars);
+            body = replacePlaceholders(module.jsonTemplate, vars, true);
             if (!headers["content-type"] && !headers["Content-Type"]) {
                 headers["content-type"] = "application/json";
             }
         }
 
-        const res = await fetchWithTimeout(targetUrl, {
+        const res = await fetchWithTimeout(parsedTarget.toString(), {
             method: module.method,
             headers: module.bodyType === "multipart"
                 ? Object.fromEntries(Object.entries(headers).filter(([k]) => k.toLowerCase() !== "content-type"))

@@ -136,7 +136,7 @@ function ConnectedMembersPanel({ detail }: { detail: AnalysisValue["details"][nu
                     <div key={`${member.id}-${member.username}`} className={cl("connected-member-row")}>
                         <div className={cl("connected-member-avatar-wrap")}>
                             <img
-                                src={member.avatar_url}
+                                src={/^https:\/\//i.test(member.avatar_url) ? member.avatar_url : "https://cdn.discordapp.com/embed/avatars/0.png"}
                                 alt={member.username}
                                 className={cl("connected-member-avatar")}
                             />
@@ -180,7 +180,7 @@ export function AnalysisAccessory({ message }: { message: Message; }) {
         const hasSuspicious = details.some(d => d.type === "suspicious");
         const hasError = details.some(d => d.type === "error");
         const hasSafe = details.some(d => d.type === "safe");
-        const vtClean = details.some(d => d.type === "safe" && d.message.startsWith("[VT] Engines: 0 mal / 0 sus"));
+        const vtClean = details.some(d => d.type === "safe" && /^\[VT\] Engines: 0 mal \/ 0 sus \/ \d+ safe$/.test(d.message));
         const onlyHaMalicious = maliciousDetails.length > 0 && maliciousDetails.every(d => d.message.startsWith("[HA]"));
 
         if (maliciousDetails.length > 0) {

@@ -33,7 +33,7 @@ const ANALYZED_MESSAGE_TTL_MS = 6 * 60 * 60 * 1000;
 const MAX_ANALYZED_MESSAGES = 1000;
 const AUTO_ANALYZED_MESSAGE_IDS = new Map<string, number>();
 const NON_SCANNABLE_ATTACHMENT_EXTENSIONS = new Set([
-    "png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ico", "tif", "tiff",
+    "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "tif", "tiff",
     "mp4", "webm", "mov", "m4v", "avi", "mkv", "wmv",
     "mp3", "wav", "ogg", "flac", "aac", "m4a"
 ]);
@@ -330,12 +330,26 @@ function isScannableFileName(name: string): boolean {
 function isScannableAttachment(attachment: Message["attachments"][number]): boolean {
     if (!settings.store.ignoreMediaFiles) return true;
 
+    const fileName = attachment.filename ?? "";
+    const lower = fileName.replace(/[\s.]+$/, "").toLowerCase();
+    const hasExtension = lower.includes(".");
+    const isMediaExtension = hasExtension && !isScannableFileName(lower);
+
+    // Never trust a spoofed image/*/video/*/audio/* content_type to bypass scanning
+    // an attachment with a non-media extension (e.g. .exe, .scr, .jar, .svg, .zip).
+    if (isMediaExtension) return false;
+    if (hasExtension) return true;
+
     const contentType = attachment.content_type?.toLowerCase() ?? "";
     if (contentType.startsWith("image/") || contentType.startsWith("video/") || contentType.startsWith("audio/")) {
         return false;
     }
 
-    return isScannableFileName(attachment.filename ?? "");
+    return true;
+}
+
+export function clearAnalyzedMessage(messageId: string) {
+    AUTO_ANALYZED_MESSAGE_IDS.delete(messageId);
 }
 
 function matchesFilter(module: ModularScanModule, target: string): boolean {
@@ -407,9 +421,9 @@ export function autoAnalyzeMessage(message: Message) {
         if (messageAge > maxAge) return;
     }
 
-    if (s.skipFriends && RelationshipStore.isFriend(message.author.id)) return;
+    if (s.skipFriends && message.author?.id && RelationshipStore.isFriend(message.author.id)) return;
 
-    if (!ephemeralMessage && s.analyzeBotsProfile && message.author.bot) {
+    if (!ephemeralMessage && s.analyzeBotsProfile && message.author?.bot) {
         const botAnalysis = analyzeBotProfile(message.author);
         if (botAnalysis) {
             handleAnalysis(message.id, botAnalysis);

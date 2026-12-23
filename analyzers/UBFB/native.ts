@@ -6,6 +6,7 @@
 
 import { IpcMainInvokeEvent } from "electron";
 
+import { fetchWithTimeout } from "../../nativeFetch";
 import { UBFB_REASONS } from "./reasons";
 
 const BASE_URL = "https://ubfb-api.theindiebrand.es";
@@ -30,12 +31,12 @@ export async function queryUbfb(_: IpcMainInvokeEvent, userId: string): Promise<
     }
 
     try {
-        const res = await fetch(`${BASE_URL}/blacklist/${userId}`, {
+        const res = await fetchWithTimeout(`${BASE_URL}/blacklist/${userId}`, {
             headers: {
                 "accept": "application/json",
                 "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36"
             }
-        });
+        }, 15_000);
 
         // 300/min per IP
         if (res.status === 429) return { error: "Rate limited by UBFB, try again in a minute" };
@@ -71,9 +72,18 @@ export async function submitUbfbReport(_: IpcMainInvokeEvent, report: UbfbReport
     if (!/^\d{17,20}$/.test(report.authorId)) return { error: "Could not resolve your Discord account" };
     if (!UBFB_REASONS.includes(report.reason as any)) return { error: "Invalid reason" };
     if (!Array.isArray(report.proofs) || report.proofs.length === 0) return { error: "At least one proof URL is required" };
+    const validProofs = report.proofs.every(p => {
+        try {
+            const parsed = new URL(p);
+            return parsed.protocol === "https:" || parsed.protocol === "http:";
+        } catch {
+            return false;
+        }
+    });
+    if (!validProofs) return { error: "All proof URLs must be valid http:// or https:// links" };
 
     try {
-        const res = await fetch(`${BASE_URL}/reports`, {
+        const res = await fetchWithTimeout(`${BASE_URL}/reports`, {
             method: "POST",
             headers: {
                 "accept": "application/json",
@@ -88,7 +98,7 @@ export async function submitUbfbReport(_: IpcMainInvokeEvent, report: UbfbReport
                 intermediaryUsername: `vAnalyzer (${report.authorUsername})`,
                 proofs: report.proofs
             })
-        });
+        }, 15_000);
 
         if (res.status === 429) return { error: "Rate limited by UBFB (20 reports/min), try again shortly" };
 

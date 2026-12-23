@@ -36,12 +36,20 @@ const FILE_LIKE_EXTENSIONS = new Set([
 
 const DANGEROUS_EXTENSIONS = new Set([
     "exe", "scr", "pif", "hta", "vbs", "vbe", "wsf", "wsh", "lnk",
-    "bat", "cmd", "ps1", "msi", "msp", "reg", "cpl", "msc", "jse"
+    "bat", "cmd", "ps1", "msi", "msp", "reg", "cpl", "msc", "jse",
+    "chm", "iso", "img", "vhd", "vhdx", "appinstaller", "msix",
+    "scf", "shb", "shs", "sct", "wsc", "application", "gadget"
+]);
+
+const DOUBLE_EXT_ONLY_DANGEROUS = new Set([
+    "js", "mjs", "cjs", "py", "pyw", "jar", "war", "url", "svg"
 ]);
 
 const HIGH_RISK_SCRIPT_EXTENSIONS = new Set([
     "scr", "pif", "hta", "vbs", "vbe", "wsf", "wsh", "lnk",
-    "bat", "cmd", "ps1", "reg", "cpl", "msc", "jse"
+    "bat", "cmd", "ps1", "reg", "cpl", "msc", "jse",
+    "chm", "iso", "img", "vhd", "vhdx", "appinstaller", "msix",
+    "scf", "shb", "shs", "sct", "wsc", "application", "gadget"
 ]);
 
 const DECOY_EXTENSIONS = new Set([
@@ -443,7 +451,7 @@ export function analyzeFilenameHeuristics(fileName: string): AnalysisValue | nul
     const lastExt = parts[parts.length - 1];
     const prevExt = parts.length >= 3 ? parts[parts.length - 2] : null;
 
-    if (DANGEROUS_EXTENSIONS.has(lastExt)) {
+    if (DANGEROUS_EXTENSIONS.has(lastExt) || (DOUBLE_EXT_ONLY_DANGEROUS.has(lastExt) && prevExt && DECOY_EXTENSIONS.has(prevExt))) {
         if (prevExt && DECOY_EXTENSIONS.has(prevExt)) {
             details.push({
                 message: `[Heuristic] Double extension detected (.${prevExt}.${lastExt}) in "${fileName}"`,
